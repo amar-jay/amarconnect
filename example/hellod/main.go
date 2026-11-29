@@ -13,6 +13,7 @@ import (
 	"amarconnect/api/frame"
 	demotypes "amarconnect/example/gen/demo"
 	"amarconnect/example/gen/device"
+	motiontypes "amarconnect/example/gen/motion"
 	"amarconnect/internal/cliapp"
 	"amarconnect/internal/transport"
 	flatbuffers "github.com/google/flatbuffers/go"
@@ -60,7 +61,7 @@ func statusReply(ctx context.Context, broker string, send func(transport.Message
 	if err != nil {
 		return fmt.Errorf("Wi-Fi status: %w", err)
 	}
-	latest, err := transport.Exchange(ctx, broker, transport.Message{Kind: frame.KindLatest, Topic: motionTopic})
+	latest, err := transport.Exchange(ctx, broker, transport.Message{Kind: frame.KindLatest, Topic: "motion.acceleration"})
 	if err != nil {
 		return fmt.Errorf("latest motion sample: %w", err)
 	}
@@ -68,19 +69,22 @@ func statusReply(ctx context.Context, broker string, send func(transport.Message
 	if err != nil {
 		return err
 	}
-	motion, err := decodeMotion(latest.Payload)
+	motion, err := decode(latest, motiontypes.AccelerationIdentifier, func(data []byte) (*motiontypes.AccelerationT, bool) {
+		return motiontypes.GetRootAsAcceleration(data, 0).UnPack(), true
+	})
 	if err != nil {
 		return err
 	}
 	b := flatbuffers.NewBuilder(64)
-	device.StatusStart(b)
-	device.StatusAddWifiEnabled(b, wifiState)
-	device.StatusAddMotionAtUnixNanos(b, motion.At.UnixNano())
-	device.StatusAddAccelerationX(b, motion.Acceleration[0])
-	device.StatusAddAccelerationY(b, motion.Acceleration[1])
-	device.StatusAddAccelerationZ(b, motion.Acceleration[2])
-	b.FinishWithFileIdentifier(device.StatusEnd(b), []byte("DVST"))
-	return send(transport.Message{Payload: b.FinishedBytes(), PayloadType: "DVST"})
+	status := &device.StatusT{
+		WifiEnabled:       wifiState,
+		MotionAtUnixNanos: motion.AtUnixNanos,
+		AccelerationX:     motion.XMetersPerSecondSquared,
+		AccelerationY:     motion.YMetersPerSecondSquared,
+		AccelerationZ:     motion.ZMetersPerSecondSquared,
+	}
+	device.FinishStatusBuffer(b, status.Pack(b))
+	return send(transport.Message{Payload: b.FinishedBytes(), PayloadType: device.StatusIdentifier})
 }
 
 func status(ctx context.Context, cmd *cli.Command) error {
@@ -160,7 +164,7 @@ func printStage(cmd *cli.Command, prefix string, msg transport.Message) error {
 }
 
 func printStatus(cmd *cli.Command, msg transport.Message) (err error) {
-	if msg.PayloadType != "DVST" || transport.ValidatePayloadType(msg.Payload, "DVST") != nil {
+	if msg.PayloadType != device.StatusIdentifier || transport.ValidatePayloadType(msg.Payload, device.StatusIdentifier) != nil {
 		return fmt.Errorf("expected a DVST status payload")
 	}
 	defer func() {
@@ -168,16 +172,5 @@ func printStatus(cmd *cli.Command, msg transport.Message) (err error) {
 			err = fmt.Errorf("malformed DVST status payload")
 		}
 	}()
-	data := device.GetRootAsStatus(msg.Payload, 0)
-	state := "disabled"
-	if data.WifiEnabled() {
-		state = "enabled"
-	}
-	return json.NewEncoder(cmd.Writer).Encode(struct {
-		WiFi   string  `json:"wifi"`
-		Motion Reading `json:"motion"`
-	}{WiFi: state, Motion: Reading{
-		At:           time.Unix(0, data.MotionAtUnixNanos()).UTC(),
-		Acceleration: [3]float64{data.AccelerationX(), data.AccelerationY(), data.AccelerationZ()},
-	}})
+	return json.NewEncoder(cmd.Writer).Encode(device.GetRootAsStatus(msg.Payload, 0).UnPack())
 }

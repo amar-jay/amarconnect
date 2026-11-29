@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"amarconnect/api/frame"
+	"amarconnect/example/gen/motion"
 	"amarconnect/internal/cliapp"
 	"amarconnect/internal/transport"
 	"github.com/urfave/cli/v3"
@@ -48,9 +49,9 @@ func publish(ctx context.Context, socket string) error {
 		case at := <-ticker.C:
 			// A stationary sensor with its Z axis up measures gravity plus noise.
 			noise := func() float64 { return rand.NormFloat64() * 0.03 }
-			sample := Reading{At: at.UTC(), Acceleration: [3]float64{noise(), noise(), 9.81 + noise()}}
+			sample := motion.AccelerationT{AtUnixNanos: at.UnixNano(), XMetersPerSecondSquared: noise(), YMetersPerSecondSquared: noise(), ZMetersPerSecondSquared: 9.81 + noise()}
 			callCtx, cancel := context.WithTimeout(ctx, time.Second)
-			_, err := transport.Exchange(callCtx, socket, transport.Message{Kind: frame.KindPublish, Topic: motionTopic, Payload: sample.Encode(), PayloadType: motionType})
+			_, err := transport.Exchange(callCtx, socket, transport.Message{Kind: frame.KindPublish, Topic: motionTopic, Payload: encodeMotion(&sample), PayloadType: motionType})
 			cancel()
 			if err != nil && transport.ErrorCode(err) != frame.ErrorCodeUnavailable && transport.ErrorCode(err) != frame.ErrorCodeDeadlineExceeded && transport.ErrorCode(err) != frame.ErrorCodeRateLimited {
 				return err

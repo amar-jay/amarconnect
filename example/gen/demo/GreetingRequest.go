@@ -6,6 +6,36 @@ import (
 	flatbuffers "github.com/google/flatbuffers/go"
 )
 
+type GreetingRequestT struct {
+	Name string `json:"name"`
+}
+
+func (t *GreetingRequestT) Pack(builder *flatbuffers.Builder) flatbuffers.UOffsetT {
+	if t == nil {
+		return 0
+	}
+	nameOffset := flatbuffers.UOffsetT(0)
+	if t.Name != "" {
+		nameOffset = builder.CreateString(t.Name)
+	}
+	GreetingRequestStart(builder)
+	GreetingRequestAddName(builder, nameOffset)
+	return GreetingRequestEnd(builder)
+}
+
+func (rcv *GreetingRequest) UnPackTo(t *GreetingRequestT) {
+	t.Name = string(rcv.Name())
+}
+
+func (rcv *GreetingRequest) UnPack() *GreetingRequestT {
+	if rcv == nil {
+		return nil
+	}
+	t := &GreetingRequestT{}
+	rcv.UnPackTo(t)
+	return t
+}
+
 type GreetingRequest struct {
 	_tab flatbuffers.Table
 }

@@ -6,6 +6,44 @@ import (
 	flatbuffers "github.com/google/flatbuffers/go"
 )
 
+type StatusT struct {
+	WifiEnabled bool `json:"wifi_enabled"`
+	MotionAtUnixNanos int64 `json:"motion_at_unix_nanos"`
+	AccelerationX float64 `json:"acceleration_x"`
+	AccelerationY float64 `json:"acceleration_y"`
+	AccelerationZ float64 `json:"acceleration_z"`
+}
+
+func (t *StatusT) Pack(builder *flatbuffers.Builder) flatbuffers.UOffsetT {
+	if t == nil {
+		return 0
+	}
+	StatusStart(builder)
+	StatusAddWifiEnabled(builder, t.WifiEnabled)
+	StatusAddMotionAtUnixNanos(builder, t.MotionAtUnixNanos)
+	StatusAddAccelerationX(builder, t.AccelerationX)
+	StatusAddAccelerationY(builder, t.AccelerationY)
+	StatusAddAccelerationZ(builder, t.AccelerationZ)
+	return StatusEnd(builder)
+}
+
+func (rcv *Status) UnPackTo(t *StatusT) {
+	t.WifiEnabled = rcv.WifiEnabled()
+	t.MotionAtUnixNanos = rcv.MotionAtUnixNanos()
+	t.AccelerationX = rcv.AccelerationX()
+	t.AccelerationY = rcv.AccelerationY()
+	t.AccelerationZ = rcv.AccelerationZ()
+}
+
+func (rcv *Status) UnPack() *StatusT {
+	if rcv == nil {
+		return nil
+	}
+	t := &StatusT{}
+	rcv.UnPackTo(t)
+	return t
+}
+
 type Status struct {
 	_tab flatbuffers.Table
 }

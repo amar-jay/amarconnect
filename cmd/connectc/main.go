@@ -36,7 +36,7 @@ schema:
 			install -D -m 0755 "$$tmp/flatc" "$$compiler"; \
 		fi; \
 	fi; \
-	"$$compiler" --go -o gen $(SCHEMAS)
+	"$$compiler" --go --gen-object-api -o gen $(SCHEMAS)
 `
 
 func main() {

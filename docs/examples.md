@@ -62,7 +62,7 @@ state has not changed since the last command.
 
 From a project directory, run `connectc makefile > Makefile` to create a
 Makefile for its payload schemas. Put `.fbs` files under `schema/` and run
-`make schema` there. The generated Go bindings go under `gen/`. For this
+`make schema` there. The generated Go bindings and object types go under `gen/`. For this
 repository, use `make -C example schema`. The generated Makefile uses
 `flatc` from PATH or an explicit `FLATC=/absolute/path/to/flatc`. On Linux
 x86-64 it can also download and verify the pinned GitHub release, then cache
@@ -93,3 +93,9 @@ repeat the status call to see the change.
 
 Each daemon keeps its handwritten payload codecs in its own directory.
 Daemons share the generated schema bindings under `example/gen/`.
+
+The generated object API provides payload structs such as `AccelerationT`
+and their `Pack` and `UnPack` methods. The motion watcher and status command
+print JSON using the generated fields, including timestamps in Unix
+nanoseconds. Each daemon still checks the expected payload identifier at
+its decode boundary.

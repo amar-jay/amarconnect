@@ -6,6 +6,32 @@ import (
 	flatbuffers "github.com/google/flatbuffers/go"
 )
 
+type WifiStateT struct {
+	Enabled bool `json:"enabled"`
+}
+
+func (t *WifiStateT) Pack(builder *flatbuffers.Builder) flatbuffers.UOffsetT {
+	if t == nil {
+		return 0
+	}
+	WifiStateStart(builder)
+	WifiStateAddEnabled(builder, t.Enabled)
+	return WifiStateEnd(builder)
+}
+
+func (rcv *WifiState) UnPackTo(t *WifiStateT) {
+	t.Enabled = rcv.Enabled()
+}
+
+func (rcv *WifiState) UnPack() *WifiStateT {
+	if rcv == nil {
+		return nil
+	}
+	t := &WifiStateT{}
+	rcv.UnPackTo(t)
+	return t
+}
+
 type WifiState struct {
 	_tab flatbuffers.Table
 }

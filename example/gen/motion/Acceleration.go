@@ -6,6 +6,41 @@ import (
 	flatbuffers "github.com/google/flatbuffers/go"
 )
 
+type AccelerationT struct {
+	AtUnixNanos int64 `json:"at_unix_nanos"`
+	XMetersPerSecondSquared float64 `json:"x_meters_per_second_squared"`
+	YMetersPerSecondSquared float64 `json:"y_meters_per_second_squared"`
+	ZMetersPerSecondSquared float64 `json:"z_meters_per_second_squared"`
+}
+
+func (t *AccelerationT) Pack(builder *flatbuffers.Builder) flatbuffers.UOffsetT {
+	if t == nil {
+		return 0
+	}
+	AccelerationStart(builder)
+	AccelerationAddAtUnixNanos(builder, t.AtUnixNanos)
+	AccelerationAddXMetersPerSecondSquared(builder, t.XMetersPerSecondSquared)
+	AccelerationAddYMetersPerSecondSquared(builder, t.YMetersPerSecondSquared)
+	AccelerationAddZMetersPerSecondSquared(builder, t.ZMetersPerSecondSquared)
+	return AccelerationEnd(builder)
+}
+
+func (rcv *Acceleration) UnPackTo(t *AccelerationT) {
+	t.AtUnixNanos = rcv.AtUnixNanos()
+	t.XMetersPerSecondSquared = rcv.XMetersPerSecondSquared()
+	t.YMetersPerSecondSquared = rcv.YMetersPerSecondSquared()
+	t.ZMetersPerSecondSquared = rcv.ZMetersPerSecondSquared()
+}
+
+func (rcv *Acceleration) UnPack() *AccelerationT {
+	if rcv == nil {
+		return nil
+	}
+	t := &AccelerationT{}
+	rcv.UnPackTo(t)
+	return t
+}
+
 type Acceleration struct {
 	_tab flatbuffers.Table
 }

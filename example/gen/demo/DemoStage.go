@@ -6,6 +6,32 @@ import (
 	flatbuffers "github.com/google/flatbuffers/go"
 )
 
+type DemoStageT struct {
+	Stage Stage `json:"stage"`
+}
+
+func (t *DemoStageT) Pack(builder *flatbuffers.Builder) flatbuffers.UOffsetT {
+	if t == nil {
+		return 0
+	}
+	DemoStageStart(builder)
+	DemoStageAddStage(builder, t.Stage)
+	return DemoStageEnd(builder)
+}
+
+func (rcv *DemoStage) UnPackTo(t *DemoStageT) {
+	t.Stage = rcv.Stage()
+}
+
+func (rcv *DemoStage) UnPack() *DemoStageT {
+	if rcv == nil {
+		return nil
+	}
+	t := &DemoStageT{}
+	rcv.UnPackTo(t)
+	return t
+}
+
 type DemoStage struct {
 	_tab flatbuffers.Table
 }

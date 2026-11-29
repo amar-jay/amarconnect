@@ -33,13 +33,12 @@ func decode[T any](msg transport.Message, kind string, read func([]byte) (T, boo
 
 func WifiState(enabled bool) transport.Message {
 	b := flatbuffers.NewBuilder(32)
-	demo.WifiStateStart(b)
-	demo.WifiStateAddEnabled(b, enabled)
-	return finish(b, demo.WifiStateEnd(b), "WIFI")
+	value := &demo.WifiStateT{Enabled: enabled}
+	return finish(b, value.Pack(b), demo.WifiStateIdentifier)
 }
 
 func DecodeWifiState(msg transport.Message) (bool, error) {
-	return decode(msg, "WIFI", func(data []byte) (bool, bool) {
+	return decode(msg, demo.WifiStateIdentifier, func(data []byte) (bool, bool) {
 		return demo.GetRootAsWifiState(data, 0).Enabled(), true
 	})
 }
