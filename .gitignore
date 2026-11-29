@@ -1,0 +1,9 @@
+# Build and test output
+/bin/
+*.test
+*.out
+coverage/
+
+# Local workspace configuration
+go.work
+go.work.sum
