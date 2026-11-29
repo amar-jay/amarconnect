@@ -94,7 +94,7 @@ payloads need to upgrade with the daemon.
 
 ### Service-owned state
 
-Services can run `amarconnect.PublishState` with a snapshot callback, a
+Services can run `amarconnect.MaintainState` with a snapshot callback, a
 refresh interval, and an optional channel of change notifications. The helper
 publishes typed snapshots at startup and refreshes the topic even when the
 state is unchanged. If the broker restarts, the next successful refresh
@@ -115,13 +115,13 @@ Cancel the context to stop the watch. Readiness describes the broker socket.
 A call to an unknown service returns `NotFound`. A configured provider that
 cannot be reached returns `Unavailable`. Commands are sent once per call.
 
-`PublishState` also listens for readiness. It republishes on a new broker
+`MaintainState` also listens for readiness. It republishes on a new broker
 session, so the refresh interval does not determine restart recovery time.
 Periodic refresh still covers transient publication failures and older brokers.
 
 ### State snapshots
 
-`PublishState` sends a complete snapshot. The broker timestamps it and keeps
+`MaintainState` sends a complete snapshot. The broker timestamps it and keeps
 the latest value. Use one authoritative publisher per state topic.
 
 `WatchState` registers the subscription and captures the retained value

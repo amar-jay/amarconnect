@@ -7,6 +7,7 @@ import (
 	payload "amarconnect/examples/b/gen/demo"
 	"context"
 	flatbuffers "github.com/google/flatbuffers/go"
+	"time"
 )
 
 func decodeWifiStatus(msg transport.Message) (value *payload.WifiStateT, err error) {
@@ -58,4 +59,40 @@ func HandleWifiStatus(ctx context.Context, request transport.Message, send func(
 		return err
 	}
 	return send(reply)
+}
+
+const stateTopicWifiStatus = "wifi.state"
+
+func MaintainWifiStatusState(ctx context.Context, socket string, refresh time.Duration, changes <-chan struct{}, snapshot func(context.Context) (*payload.WifiStateT, error)) error {
+	if snapshot == nil {
+		return &transport.ReplyError{Code: transport.ErrorCodeInvalidArgument, Message: "snapshot callback is required"}
+	}
+	return transport.MaintainState(ctx, socket, stateTopicWifiStatus, refresh, changes, func(ctx context.Context) (transport.Message, error) {
+		value, err := snapshot(ctx)
+		if err != nil {
+			return transport.Message{}, err
+		}
+		return encodeWifiStatus(value)
+	})
+}
+
+func LatestWifiStatusState(ctx context.Context, socket string) (*payload.WifiStateT, error) {
+	reply, err := transport.Exchange(ctx, socket, transport.Message{Kind: transport.KindLatest, Topic: stateTopicWifiStatus})
+	if err != nil {
+		return nil, err
+	}
+	return decodeWifiStatus(reply)
+}
+
+func WatchWifiStatusState(ctx context.Context, socket string, maxAge time.Duration, update func(*payload.WifiStateT, transport.StateUpdate) error) error {
+	if update == nil {
+		return &transport.ReplyError{Code: transport.ErrorCodeInvalidArgument, Message: "state callback is required"}
+	}
+	return transport.WatchState(ctx, socket, stateTopicWifiStatus, maxAge, func(event transport.StateUpdate) error {
+		value, err := decodeWifiStatus(event.Message)
+		if err != nil {
+			return err
+		}
+		return update(value, event)
+	})
 }

@@ -5,7 +5,7 @@ motion sample to device A. See the [two-project walkthrough](../README.md).
 
 ## Broker restart
 
-Wifid uses `amarconnect.PublishState` to refresh the local `wifi.state` topic
+Wifid uses `amarconnect.MaintainState` to refresh the local `wifi.state` topic
 after the broker reconnects. From the repository root, use:
 
 ```sh

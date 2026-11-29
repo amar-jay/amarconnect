@@ -2,6 +2,7 @@ package amarconnect
 
 import (
 	"context"
+	"errors"
 	"time"
 )
 
@@ -14,18 +15,30 @@ type StateUpdate struct {
 	Stale   bool
 }
 
-// WatchState watches complete snapshots produced by PublishState. The callback
-// runs serially. Under backpressure the broker can coalesce snapshots.
-func WatchState(ctx context.Context, socket, topic string, maxAge time.Duration, update func(StateUpdate)) error {
+// WatchState is for consumers that need to keep a local copy of service-owned
+// state current. It receives the latest snapshot and subsequent updates and
+// reports when that copy goes stale. For a one-time read, use KindLatest or
+// call the service's status operation instead. The callback runs serially.
+// Under backpressure the broker can coalesce snapshots.
+func WatchState(ctx context.Context, socket, topic string, maxAge time.Duration, update func(StateUpdate) error) error {
 	if socket == "" || topic == "" || maxAge <= 0 || update == nil {
 		return &ReplyError{Code: ErrorCodeInvalidArgument, Message: "socket, topic, positive max age, and update callback are required"}
 	}
-	return RetryUnavailable(ctx, func(progress func()) error {
+	err := RetryUnavailable(ctx, func(progress func()) (resultErr error) {
 		return watchStateSession(ctx, socket, topic, maxAge, update, progress)
 	})
+	var callbackErr *stateCallbackError
+	if errors.As(err, &callbackErr) {
+		return callbackErr.err
+	}
+	return err
 }
 
-func watchStateSession(ctx context.Context, socket, topic string, maxAge time.Duration, update func(StateUpdate), progress func()) error {
+type stateCallbackError struct{ err error }
+
+func (e *stateCallbackError) Error() string { return e.err.Error() }
+
+func watchStateSession(ctx context.Context, socket, topic string, maxAge time.Duration, update func(StateUpdate) error, progress func()) (resultErr error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	conn, closeConn, err := Open(ctx, socket, Message{Kind: KindSubscribe, Topic: topic})
@@ -61,8 +74,11 @@ func watchStateSession(ctx context.Context, socket, topic string, maxAge time.Du
 		if timer != nil {
 			timer.Stop()
 		}
-		if prior.StatePublishedUnixNanos != 0 && !stale {
-			update(StateUpdate{Message: prior, Stale: true})
+		var callbackErr *stateCallbackError
+		if prior.StatePublishedUnixNanos != 0 && !stale && !errors.As(resultErr, &callbackErr) {
+			if err := update(StateUpdate{Message: prior, Stale: true}); err != nil {
+				resultErr = &stateCallbackError{err}
+			}
 		}
 	}()
 	for {
@@ -72,7 +88,9 @@ func watchStateSession(ctx context.Context, socket, topic string, maxAge time.Du
 		case <-expiry:
 			expiry = nil
 			stale = true
-			update(StateUpdate{Message: prior, Stale: true})
+			if err := update(StateUpdate{Message: prior, Stale: true}); err != nil {
+				return &stateCallbackError{err}
+			}
 		case next := <-received:
 			if next.err != nil {
 				return next.err
@@ -94,7 +112,9 @@ func watchStateSession(ctx context.Context, socket, topic string, maxAge time.Du
 				timer = time.NewTimer(remaining)
 				expiry = timer.C
 			}
-			update(StateUpdate{Message: msg, Resync: resync, Stale: stale})
+			if err := update(StateUpdate{Message: msg, Resync: resync, Stale: stale}); err != nil {
+				return &stateCallbackError{err}
+			}
 		}
 	}
 }

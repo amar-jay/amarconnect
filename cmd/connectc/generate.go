@@ -23,6 +23,7 @@ type binding struct {
 	Name, Import, Type        string
 	RequestType               string `toml:"request_type"`
 	RequestID                 string `toml:"request_id"`
+	StateTopic                string `toml:"state_topic"`
 	Service, Operation, Topic string
 	Handler                   bool
 }
@@ -97,8 +98,8 @@ func generate(path string, required bool) error {
 				return fmt.Errorf("%s: request_id requires a request type and four printable ASCII characters", b.Name)
 			}
 			if b.Topic != "" {
-				if b.Service != "" || b.Operation != "" || b.Handler || b.RequestType != "" {
-					return fmt.Errorf("%s: topic cannot define a service operation, handler, or request type", b.Name)
+				if b.Service != "" || b.Operation != "" || b.Handler || b.RequestType != "" || b.StateTopic != "" {
+					return fmt.Errorf("%s: topic cannot define a service operation, handler, request type, or state topic", b.Name)
 				}
 			} else if b.Service == "" || b.Operation == "" {
 				return fmt.Errorf("%s: service and operation are required", b.Name)

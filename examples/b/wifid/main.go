@@ -95,13 +95,7 @@ func serve(ctx context.Context, cmd *cli.Command) error {
 	defer cancel()
 	p := &provider{changes: make(chan struct{}, 1)}
 	go func() {
-		err := transport.PublishState(ctx, cmd.String("broker"), wifiTopic, time.Minute, p.changes, func(ctx context.Context) (transport.Message, error) {
-			state, err := p.status(ctx)
-			if err != nil {
-				return transport.Message{}, err
-			}
-			return encodeWifiStatus(state)
-		})
+		err := MaintainWifiStatusState(ctx, cmd.String("broker"), time.Minute, p.changes, p.status)
 		if err != nil && ctx.Err() == nil {
 			slog.Error("Wi-Fi state publisher stopped", "error", err)
 		}
@@ -141,14 +135,8 @@ func call(ctx context.Context, cmd *cli.Command) error {
 	return attempt(nil)
 }
 
-const wifiTopic = "wifi.state"
-
 func latest(ctx context.Context, cmd *cli.Command) error {
-	reply, err := transport.Exchange(ctx, cmd.String("socket"), transport.Message{Kind: transport.KindLatest, Topic: wifiTopic})
-	if err != nil {
-		return err
-	}
-	state, err := decodeWifiStatus(reply)
+	state, err := LatestWifiStatusState(ctx, cmd.String("socket"))
 	if err != nil {
 		return err
 	}
@@ -165,27 +153,13 @@ func printState(cmd *cli.Command, enabled bool) error {
 }
 
 func watchState(ctx context.Context, cmd *cli.Command) error {
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	var outputErr error
-	err := transport.WatchState(ctx, cmd.String("socket"), wifiTopic, cmd.Duration("max-age"), func(update transport.StateUpdate) {
-		state, err := decodeWifiStatus(update.Message)
-		if err != nil {
-			outputErr = err
-			cancel()
-			return
-		}
-		_, outputErr = fmt.Fprintf(cmd.Writer, "enabled=%t published_at=%s resync=%t stale=%t\n",
+	err := WatchWifiStatusState(ctx, cmd.String("socket"), cmd.Duration("max-age"), func(state *demo.WifiStateT, update transport.StateUpdate) error {
+		_, err := fmt.Fprintf(cmd.Writer, "enabled=%t published_at=%s resync=%t stale=%t\n",
 			state.Enabled, time.Unix(0, update.Message.StatePublishedUnixNanos).UTC().Format(time.RFC3339Nano),
 			update.Resync, update.Stale)
-		if outputErr != nil {
-			cancel()
-		}
+		return err
 	})
-	if outputErr != nil {
-		return outputErr
-	}
-	if ctx.Err() != nil {
+	if ctx.Err() != nil && err == ctx.Err() {
 		return nil
 	}
 	return err

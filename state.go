@@ -6,16 +6,17 @@ import (
 	"time"
 )
 
-// PublishState publishes a service-owned snapshot immediately, on change
+// MaintainState is for the service that owns the state. It publishes a complete
+// snapshot immediately, on change
 // notifications, on broker reconnect, and at each refresh interval. Regular refreshes refill the
 // broker's in-memory topic cache after a restart. Pass nil for changes to
 // refresh on a timer only. A closed changes channel disables notifications.
 //
 // Snapshot must return a typed payload and should respect its context. Calls
 // to snapshot are serial. Temporary broker failures are retried with a fresh
-// snapshot at the next refresh or notification. PublishState returns on
+// snapshot at the next refresh or notification. MaintainState returns on
 // cancellation, snapshot failure, or a permanent publication error.
-func PublishState(
+func MaintainState(
 	ctx context.Context,
 	socket, topic string,
 	refresh time.Duration,

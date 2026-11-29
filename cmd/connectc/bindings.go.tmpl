@@ -4,9 +4,10 @@ package {{.Package}}
 
 import (
 	"context"
+ {{if .StateTopic}}"time"{{end}}
 	transport "amarconnect"
 	payload {{printf "%q" .Import}}
-	{{if or .Topic .Handler .RequestType}}flatbuffers "github.com/google/flatbuffers/go"{{end}}
+	{{if or .Topic .Handler .RequestType .StateTopic}}flatbuffers "github.com/google/flatbuffers/go"{{end}}
 )
 
 func decode{{.Name}}(msg transport.Message) (value *payload.{{.Type}}T, err error) {
@@ -20,7 +21,7 @@ func decode{{.Name}}(msg transport.Message) (value *payload.{{.Type}}T, err erro
 	return payload.GetRootAs{{.Type}}(msg.Payload, 0).UnPack(), nil
 }
 
-{{if or .Topic .Handler}}
+{{if or .Topic .Handler .StateTopic}}
 func encode{{.Name}}(value *payload.{{.Type}}T) (transport.Message, error) {
 	if value == nil {
 		return transport.Message{}, &transport.ReplyError{Code: transport.ErrorCodeInvalidArgument, Message: "missing {{.Type}} payload"}
@@ -108,4 +109,36 @@ func Handle{{.Name}}(ctx context.Context, request transport.Message, send func(t
 	return send(reply)
 }
 {{end}}
+{{end}}
+
+{{if .StateTopic}}
+const stateTopic{{.Name}} = {{printf "%q" .StateTopic}}
+
+func Maintain{{.Name}}State(ctx context.Context, socket string, refresh time.Duration, changes <-chan struct{}, snapshot func(context.Context) (*payload.{{.Type}}T, error)) error {
+	if snapshot == nil {
+		return &transport.ReplyError{Code: transport.ErrorCodeInvalidArgument, Message: "snapshot callback is required"}
+	}
+	return transport.MaintainState(ctx, socket, stateTopic{{.Name}}, refresh, changes, func(ctx context.Context) (transport.Message, error) {
+		value, err := snapshot(ctx)
+		if err != nil { return transport.Message{}, err }
+		return encode{{.Name}}(value)
+	})
+}
+
+func Latest{{.Name}}State(ctx context.Context, socket string) (*payload.{{.Type}}T, error) {
+	reply, err := transport.Exchange(ctx, socket, transport.Message{Kind: transport.KindLatest, Topic: stateTopic{{.Name}}})
+	if err != nil { return nil, err }
+	return decode{{.Name}}(reply)
+}
+
+func Watch{{.Name}}State(ctx context.Context, socket string, maxAge time.Duration, update func(*payload.{{.Type}}T, transport.StateUpdate) error) error {
+	if update == nil {
+		return &transport.ReplyError{Code: transport.ErrorCodeInvalidArgument, Message: "state callback is required"}
+	}
+	return transport.WatchState(ctx, socket, stateTopic{{.Name}}, maxAge, func(event transport.StateUpdate) error {
+		value, err := decode{{.Name}}(event.Message)
+		if err != nil { return err }
+		return update(value, event)
+	})
+}
 {{end}}

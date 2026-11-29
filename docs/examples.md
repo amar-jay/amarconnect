@@ -64,3 +64,8 @@ operation = "status"
 
 A target can set `request_type` for a typed request, `handler = true` on a call binding or replace `service` and
 `operation` with `topic` for a topic binding.
+
+Add `connect_state: "topic.name"` to a reply table to generate typed
+publish, latest-value, and watch helpers for that same payload. A target
+override can set `state_topic`. Daemons supply their snapshot and display
+callbacks. The generated helpers handle payload encoding and decoding.
