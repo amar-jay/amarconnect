@@ -2,22 +2,24 @@
 package messaging
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"maps"
 	"sync"
 	"time"
 
 	"amarconnect/api/frame"
 	"amarconnect/internal/transport"
-	"errors"
 )
 
 // Broker routes local calls and distributes topic publications.
 type Broker struct {
-	services map[string]string
-	mu       sync.Mutex
-	latest   map[string]*transport.Message
-	watchers map[string]map[chan *transport.Message]struct{}
+	services        map[string]string
+	mu              sync.Mutex
+	latest          map[string]*transport.Message
+	subscriberCount int
+	watchers        map[string]map[chan *transport.Message]struct{}
 }
 
 // New creates a broker with a fixed set of service routes.
@@ -83,6 +85,8 @@ func (s *Broker) publish(pub *transport.Message) error {
 	if s.latest[pub.Topic] == nil && len(s.latest) >= 128 {
 		return errors.New("topic limit reached")
 	}
+	// Retain only the topic and payload, independent of the incoming frame.
+	pub = &transport.Message{Topic: pub.Topic, Payload: bytes.Clone(pub.Payload)}
 	s.latest[pub.Topic] = pub
 	for updates := range s.watchers[pub.Topic] {
 		// Replace any queued value. A blocked stream never blocks publication.
@@ -114,6 +118,11 @@ func (s *Broker) subscribe(ctx context.Context, name string, send func(transport
 	}
 	updates := make(chan *transport.Message, 1)
 	s.mu.Lock()
+	if s.subscriberCount >= 128 {
+		s.mu.Unlock()
+		return errors.New("subscriber limit reached")
+	}
+	s.subscriberCount++
 	if s.watchers[name] == nil {
 		s.watchers[name] = make(map[chan *transport.Message]struct{})
 	}
@@ -122,6 +131,7 @@ func (s *Broker) subscribe(ctx context.Context, name string, send func(transport
 	s.mu.Unlock()
 	defer func() {
 		s.mu.Lock()
+		s.subscriberCount--
 		delete(s.watchers[name], updates)
 		if len(s.watchers[name]) == 0 {
 			delete(s.watchers, name)

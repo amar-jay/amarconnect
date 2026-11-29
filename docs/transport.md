@@ -23,3 +23,17 @@ a compiler. Normal builds use the generated bindings directly.
 
 The gRPC and FlatBuffers wire formats are incompatible. Upgrade the daemon,
 clients, and service providers together.
+
+## Deadlines and slow subscribers
+
+Unary exchanges have a six-second ceiling, shortened by the caller's context
+deadline. The request carries that deadline to its handler. The broker gives
+forwarded calls at most five seconds and cancels forwarding when the caller
+disconnects. A timed-out command can still have taken effect.
+
+A subscription can remain idle. Each subscriber has one pending update slot
+and a newer publication replaces any queued update. Socket buffers can still
+hold previously sent frames. If a frame write stalls for five seconds, the
+server closes the subscriber's connection and frees its slot. The broker
+accepts up to 128 simultaneous subscriptions across all topics. On reconnect,
+a subscriber receives the latest retained value if one exists.

@@ -13,13 +13,18 @@ import (
 	flatbuffers "github.com/google/flatbuffers/go"
 )
 
-const maxFrame = 4 << 20
+const (
+	maxFrame        = 4 << 20
+	frameTimeout    = 5 * time.Second
+	exchangeTimeout = 6 * time.Second
+)
 
 type Message struct {
 	Kind                      frame.Kind
 	Service, Operation, Topic string
 	Payload                   []byte
 	Error                     string
+	deadlineUnixNanos         int64
 }
 
 func Read(r io.Reader) (message Message, err error) {
@@ -46,7 +51,7 @@ func Read(r io.Reader) (message Message, err error) {
 	}()
 	f := frame.GetRootAsMessage(data, 0)
 	return Message{Kind: f.Kind(), Service: string(f.Service()), Operation: string(f.Operation()),
-		Topic: string(f.Topic()), Payload: f.PayloadBytes(), Error: string(f.Error())}, nil
+		Topic: string(f.Topic()), Payload: f.PayloadBytes(), Error: string(f.Error()), deadlineUnixNanos: f.DeadlineUnixNanos()}, nil
 }
 
 func Write(w io.Writer, m Message) error {
@@ -59,6 +64,7 @@ func Write(w io.Writer, m Message) error {
 	payload := b.CreateByteVector(m.Payload)
 	frame.MessageStart(b)
 	frame.MessageAddKind(b, m.Kind)
+	frame.MessageAddDeadlineUnixNanos(b, m.deadlineUnixNanos)
 	frame.MessageAddService(b, service)
 	frame.MessageAddOperation(b, operation)
 	frame.MessageAddTopic(b, topic)
@@ -83,22 +89,44 @@ func Open(ctx context.Context, socket string, m Message) (net.Conn, func(), erro
 	stop := context.AfterFunc(ctx, func() { conn.Close() })
 	closeConn := func() { stop(); conn.Close() }
 	if deadline, ok := ctx.Deadline(); ok {
-		conn.SetDeadline(deadline)
+		conn.SetReadDeadline(deadline)
+		m.deadlineUnixNanos = deadline.UnixNano()
 	}
+	writeCtx, cancel := context.WithTimeout(ctx, frameTimeout)
+	defer cancel()
+	deadline, _ := writeCtx.Deadline()
+	conn.SetWriteDeadline(deadline)
 	if err := Write(conn, m); err != nil {
 		closeConn()
-		return nil, nil, err
+		return nil, nil, contextError(ctx, err)
 	}
 	return conn, closeConn, nil
 }
 
 func Exchange(ctx context.Context, socket string, m Message) (Message, error) {
+	ctx, cancel := context.WithTimeout(ctx, exchangeTimeout)
+	defer cancel()
 	conn, closeConn, err := Open(ctx, socket, m)
 	if err != nil {
 		return Message{}, err
 	}
 	defer closeConn()
-	return Reply(conn)
+	reply, err := Reply(conn)
+	return reply, contextError(ctx, err)
+}
+
+func contextError(ctx context.Context, err error) error {
+	if err == nil {
+		return nil
+	}
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	// The socket deadline can fire before the context timer is scheduled.
+	if deadline, ok := ctx.Deadline(); ok && !time.Now().Before(deadline) {
+		return context.DeadlineExceeded
+	}
+	return err
 }
 
 func Reply(r io.Reader) (Message, error) {
@@ -136,7 +164,7 @@ func Serve(ctx context.Context, listener net.Listener, handle func(context.Conte
 			defer cancel()
 			stop := context.AfterFunc(ctx, func() { conn.Close() })
 			defer stop()
-			conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+			conn.SetReadDeadline(time.Now().Add(frameTimeout))
 			msg, err := Read(conn)
 			if err != nil {
 				return
@@ -147,12 +175,32 @@ func Serve(ctx context.Context, listener net.Listener, handle func(context.Conte
 				conn.Read(extra[:])
 				cancel()
 			}()
-			send := func(reply Message) error {
-				reply.Kind = frame.KindReply
-				conn.SetWriteDeadline(time.Now().Add(5 * time.Second))
-				return Write(conn, reply)
+			requestCtx := ctx
+			if msg.Kind != frame.KindSubscribe && msg.deadlineUnixNanos != 0 {
+				var cancelRequest context.CancelFunc
+				requestCtx, cancelRequest = context.WithDeadline(ctx, time.Unix(0, msg.deadlineUnixNanos))
+				defer cancelRequest()
 			}
-			if err := handle(ctx, msg, send); err != nil && ctx.Err() == nil {
+			writeFailed := false
+			send := func(reply Message) error {
+				if err := requestCtx.Err(); err != nil {
+					return err
+				}
+				reply.deadlineUnixNanos = 0
+				reply.Kind = frame.KindReply
+				deadline := time.Now().Add(frameTimeout)
+				if until, ok := requestCtx.Deadline(); ok && until.Before(deadline) {
+					deadline = until
+				}
+				conn.SetWriteDeadline(deadline)
+				err := Write(conn, reply)
+				writeFailed = err != nil
+				return err
+			}
+			if requestCtx.Err() != nil {
+				return
+			}
+			if err := handle(requestCtx, msg, send); err != nil && !writeFailed {
 				_ = send(Message{Error: err.Error()})
 			}
 		}()

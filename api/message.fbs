@@ -9,6 +9,7 @@ table Message {
   topic:string;
   payload:[ubyte];
   error:string;
+  deadline_unix_nanos:long;
 }
 
 root_type Message;
