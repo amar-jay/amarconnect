@@ -1,4 +1,4 @@
-package transport
+package tcptls
 
 import (
 	"context"
@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"amarconnect/api/frame"
+	"amarconnect/internal/transport"
 )
 
 func validIdentity(name string) bool {
@@ -40,9 +41,6 @@ const (
 type PeerEndpoint struct {
 	Address, Identity string
 }
-
-// PeerHandler receives requests tagged with the authenticated peer name.
-type PeerHandler func(context.Context, string, Message, func(Message) error) error
 
 // PeerRPC carries unary peer requests over pooled TCP/TLS connections.
 type PeerRPC struct {
@@ -98,21 +96,21 @@ func (p *PeerRPC) identify(names []string) (string, error) {
 	return matched, nil
 }
 
-func (p *PeerRPC) Serve(ctx context.Context, handler PeerHandler) error {
+func (p *PeerRPC) Serve(ctx context.Context, handler transport.PeerHandler) error {
 	return p.tls.Serve(ctx, p.listen, connectionLimit, peerTimeout, p.identify, func(ctx context.Context, peer string, conn net.Conn) {
-		ServePeerConn(ctx, conn, serverIdle, func(ctx context.Context, msg Message, send func(Message) error) error {
+		transport.ServePeerConn(ctx, conn, serverIdle, func(ctx context.Context, msg transport.Message, send func(transport.Message) error) error {
 			return handler(ctx, peer, msg, send)
 		})
 	})
 }
 
-func (p *PeerRPC) Exchange(ctx context.Context, name string, msg Message) (Message, error) {
+func (p *PeerRPC) Exchange(ctx context.Context, name string, msg transport.Message) (transport.Message, error) {
 	peer, ok := p.endpoints[name]
 	if !ok {
-		return Message{}, &ReplyError{Code: frame.ErrorCodeNotFound, Message: "unknown peer"}
+		return transport.Message{}, &transport.ReplyError{Code: frame.ErrorCodeNotFound, Message: "unknown peer"}
 	}
 	if peer.Address == "" {
-		return Message{}, &ReplyError{Code: frame.ErrorCodeUnavailable, Message: "peer has no outbound address"}
+		return transport.Message{}, &transport.ReplyError{Code: frame.ErrorCodeUnavailable, Message: "peer has no outbound address"}
 	}
 	ctx, cancel := context.WithTimeout(ctx, peerTimeout)
 	defer cancel()
@@ -122,21 +120,21 @@ func (p *PeerRPC) Exchange(ctx context.Context, name string, msg Message) (Messa
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
 			}
-			return nil, &ReplyError{Code: frame.ErrorCodeUnavailable, Message: "peer TLS connection failed"}
+			return nil, &transport.ReplyError{Code: frame.ErrorCodeUnavailable, Message: "peer TLS connection failed"}
 		}
 		return conn, nil
 	})
 	if err != nil {
-		return Message{}, err
+		return transport.Message{}, err
 	}
 	stop := context.AfterFunc(ctx, func() { conn.Close() })
-	reply, advertisedReuse, err := ExchangePeer(ctx, conn, msg)
-	var remoteError *ReplyError
+	reply, advertisedReuse, err := transport.ExchangePeer(ctx, conn, msg)
+	var remoteError *transport.ReplyError
 	reusable := advertisedReuse && (err == nil || errors.As(err, &remoteError)) && ctx.Err() == nil
 	stopped := stop()
 	p.pool.release(pool, conn, reusable && stopped)
-	if !errors.As(err, &remoteError) && ErrorCode(err) == frame.ErrorCodeInternal {
-		return Message{}, &ReplyError{Code: frame.ErrorCodeUnavailable, Message: "peer exchange failed"}
+	if !errors.As(err, &remoteError) && transport.ErrorCode(err) == frame.ErrorCodeInternal {
+		return transport.Message{}, &transport.ReplyError{Code: frame.ErrorCodeUnavailable, Message: "peer exchange failed"}
 	}
 	return reply, err
 }

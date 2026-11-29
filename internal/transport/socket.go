@@ -20,6 +20,9 @@ const (
 	exchangeTimeout = 6 * time.Second
 )
 
+// PeerHandler receives requests tagged with the authenticated peer name.
+type PeerHandler func(context.Context, string, Message, func(Message) error) error
+
 type Message struct {
 	Kind                      frame.Kind
 	Peer                      string

@@ -1,4 +1,4 @@
-package transport
+package tcptls
 
 import (
 	"context"
@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"amarconnect/api/frame"
+	"amarconnect/internal/transport"
 )
 
 const (
@@ -67,13 +68,13 @@ func (g *connectionPool) acquire(ctx context.Context, name string, dial func(con
 	p.mu.Unlock()
 	if closed {
 		<-p.inUse
-		return nil, nil, &ReplyError{Code: frame.ErrorCodeUnavailable, Message: "peer pool is closed"}
+		return nil, nil, &transport.ReplyError{Code: frame.ErrorCodeUnavailable, Message: "peer pool is closed"}
 	}
 	select {
 	case g.outbound <- struct{}{}:
 	default:
 		<-p.inUse
-		return nil, nil, &ReplyError{Code: frame.ErrorCodeResourceExhausted, Message: "outbound peer connection limit reached"}
+		return nil, nil, &transport.ReplyError{Code: frame.ErrorCodeResourceExhausted, Message: "outbound peer connection limit reached"}
 	}
 	conn, err := dial(ctx)
 	if err != nil {

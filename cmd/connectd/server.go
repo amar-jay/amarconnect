@@ -10,9 +10,10 @@ import (
 	"amarconnect/internal/messaging"
 	"amarconnect/internal/peers"
 	"amarconnect/internal/transport"
+	"amarconnect/internal/transport/tcptls"
 )
 
-var _ peers.Transport = (*transport.PeerRPC)(nil)
+var _ peers.Transport = (*tcptls.PeerRPC)(nil)
 
 func run(ctx context.Context, cfg config, configDir string) error {
 	ctx, cancel := context.WithCancel(ctx)
@@ -21,11 +22,11 @@ func run(ctx context.Context, cfg config, configDir string) error {
 	var gateway *peers.Gateway
 	if cfg.Network != nil {
 		config := cfg.Network
-		endpoints := make(map[string]transport.PeerEndpoint, len(config.Peers))
+		endpoints := make(map[string]tcptls.PeerEndpoint, len(config.Peers))
 		for name, peer := range config.Peers {
-			endpoints[name] = transport.PeerEndpoint{Address: peer.Address, Identity: peer.Identity}
+			endpoints[name] = tcptls.PeerEndpoint{Address: peer.Address, Identity: peer.Identity}
 		}
-		network, err := transport.NewPeerRPC(config.Listen, config.Certificate, config.PrivateKey, config.CA, configDir, endpoints)
+		network, err := tcptls.NewPeerRPC(config.Listen, config.Certificate, config.PrivateKey, config.CA, configDir, endpoints)
 		if err != nil {
 			return fmt.Errorf("configure peer transport: %w", err)
 		}
