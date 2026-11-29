@@ -4,7 +4,6 @@ package messaging
 import (
 	"bytes"
 	"context"
-	"errors"
 	"maps"
 	"sync"
 	"time"
@@ -41,11 +40,11 @@ func (s *Broker) Handle(ctx context.Context, msg transport.Message, send func(tr
 		return send(transport.Message{Payload: []byte("Hello, " + name + "!")})
 	case frame.KindCall:
 		if msg.Service == "" || msg.Operation == "" {
-			return errors.New("service and operation are required")
+			return &transport.ReplyError{Code: frame.ErrorCodeInvalidArgument, Message: "service and operation are required"}
 		}
 		socket := s.services[msg.Service]
 		if socket == "" {
-			return errors.New("unknown service")
+			return &transport.ReplyError{Code: frame.ErrorCodeNotFound, Message: "unknown service"}
 		}
 		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
@@ -69,7 +68,7 @@ func (s *Broker) Handle(ctx context.Context, msg transport.Message, send func(tr
 	case frame.KindSubscribe:
 		return s.subscribe(ctx, msg.Topic, send)
 	default:
-		return errors.New("unsupported message kind")
+		return &transport.ReplyError{Code: frame.ErrorCodeUnsupported, Message: "unsupported message kind"}
 	}
 }
 
@@ -78,12 +77,12 @@ func (s *Broker) publish(pub *transport.Message) error {
 		return err
 	}
 	if len(pub.Payload) > 64*1024 {
-		return errors.New("publication exceeds 64 KiB")
+		return &transport.ReplyError{Code: frame.ErrorCodeInvalidArgument, Message: "publication exceeds 64 KiB"}
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.latest[pub.Topic] == nil && len(s.latest) >= 128 {
-		return errors.New("topic limit reached")
+		return &transport.ReplyError{Code: frame.ErrorCodeResourceExhausted, Message: "topic limit reached"}
 	}
 	// Retain only the topic and payload, independent of the incoming frame.
 	pub = &transport.Message{Topic: pub.Topic, Payload: bytes.Clone(pub.Payload)}
@@ -107,7 +106,7 @@ func (s *Broker) latestValue(name string) (*transport.Message, error) {
 	defer s.mu.Unlock()
 	pub := s.latest[name]
 	if pub == nil {
-		return nil, errors.New("topic has no value")
+		return nil, &transport.ReplyError{Code: frame.ErrorCodeNotFound, Message: "topic has no value"}
 	}
 	return pub, nil
 }
@@ -120,7 +119,7 @@ func (s *Broker) subscribe(ctx context.Context, name string, send func(transport
 	s.mu.Lock()
 	if s.subscriberCount >= 128 {
 		s.mu.Unlock()
-		return errors.New("subscriber limit reached")
+		return &transport.ReplyError{Code: frame.ErrorCodeResourceExhausted, Message: "subscriber limit reached"}
 	}
 	s.subscriberCount++
 	if s.watchers[name] == nil {
@@ -158,7 +157,7 @@ func (s *Broker) subscribe(ctx context.Context, name string, send func(transport
 
 func validateTopic(name string) error {
 	if name == "" || len(name) > 128 {
-		return errors.New("topic name must be 1–128 bytes")
+		return &transport.ReplyError{Code: frame.ErrorCodeInvalidArgument, Message: "topic name must be 1–128 bytes"}
 	}
 	return nil
 }

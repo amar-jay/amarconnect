@@ -24,6 +24,7 @@ type Message struct {
 	Service, Operation, Topic string
 	Payload                   []byte
 	Error                     string
+	ErrorCode                 frame.ErrorCode
 	deadlineUnixNanos         int64
 }
 
@@ -51,7 +52,7 @@ func Read(r io.Reader) (message Message, err error) {
 	}()
 	f := frame.GetRootAsMessage(data, 0)
 	return Message{Kind: f.Kind(), Service: string(f.Service()), Operation: string(f.Operation()),
-		Topic: string(f.Topic()), Payload: f.PayloadBytes(), Error: string(f.Error()), deadlineUnixNanos: f.DeadlineUnixNanos()}, nil
+		Topic: string(f.Topic()), Payload: f.PayloadBytes(), Error: string(f.Error()), ErrorCode: f.ErrorCode(), deadlineUnixNanos: f.DeadlineUnixNanos()}, nil
 }
 
 func Write(w io.Writer, m Message) error {
@@ -70,6 +71,7 @@ func Write(w io.Writer, m Message) error {
 	frame.MessageAddTopic(b, topic)
 	frame.MessageAddPayload(b, payload)
 	frame.MessageAddError(b, failure)
+	frame.MessageAddErrorCode(b, m.ErrorCode)
 	b.FinishWithFileIdentifier(frame.MessageEnd(b), []byte("AMRC"))
 	data := b.FinishedBytes()
 	var header [4]byte
@@ -137,8 +139,12 @@ func Reply(r io.Reader) (Message, error) {
 	if m.Kind != frame.KindReply {
 		return Message{}, errors.New("expected reply frame")
 	}
-	if m.Error != "" {
-		return Message{}, errors.New(m.Error)
+	if m.ErrorCode != frame.ErrorCodeNone || m.Error != "" {
+		code := m.ErrorCode
+		if code == frame.ErrorCodeNone {
+			code = frame.ErrorCodeInternal
+		}
+		return Message{}, &ReplyError{Code: code, Message: m.Error}
 	}
 	return m, nil
 }
@@ -201,7 +207,7 @@ func Serve(ctx context.Context, listener net.Listener, handle func(context.Conte
 				return
 			}
 			if err := handle(requestCtx, msg, send); err != nil && !writeFailed {
-				_ = send(Message{Error: err.Error()})
+				_ = send(Message{Error: err.Error(), ErrorCode: ErrorCode(err)})
 			}
 		}()
 	}

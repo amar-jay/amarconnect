@@ -1,0 +1,63 @@
+package transport
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"time"
+
+	"amarconnect/api/frame"
+)
+
+// ReplyError carries a machine-readable failure code and a diagnostic message.
+type ReplyError struct {
+	Code    frame.ErrorCode
+	Message string
+}
+
+func (e *ReplyError) Error() string { return fmt.Sprintf("%s: %s", e.Code, e.Message) }
+
+func ErrorCode(err error) frame.ErrorCode {
+	var reply *ReplyError
+	var network net.Error
+	switch {
+	case err == nil:
+		return frame.ErrorCodeNone
+	case errors.As(err, &reply):
+		return reply.Code
+	case errors.Is(err, context.DeadlineExceeded):
+		return frame.ErrorCodeDeadlineExceeded
+	case errors.Is(err, context.Canceled):
+		return frame.ErrorCodeCanceled
+	case errors.As(err, &network) && network.Timeout():
+		return frame.ErrorCodeDeadlineExceeded
+	case errors.As(err, &network), errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF):
+		return frame.ErrorCodeUnavailable
+	default:
+		return frame.ErrorCodeInternal
+	}
+}
+
+// RetryUnavailable reruns a read or subscription after connection loss.
+// A successful read or delivered update calls progress to reset the backoff.
+func RetryUnavailable(ctx context.Context, attempt func(progress func()) error) error {
+	const initial = 100 * time.Millisecond
+	delay := initial
+	for ctx.Err() == nil {
+		err := attempt(func() { delay = initial })
+		if ErrorCode(err) != frame.ErrorCodeUnavailable {
+			return err
+		}
+		timer := time.NewTimer(delay)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return ctx.Err()
+		case <-timer.C:
+			delay = min(delay*2, 2*time.Second)
+		}
+	}
+	return ctx.Err()
+}

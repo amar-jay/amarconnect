@@ -25,7 +25,7 @@ func (p *provider) Handle(_ context.Context, req transport.Message, send func(tr
 
 	if req.Kind != frame.KindHandle {
 		p.mu.Unlock()
-		return fmt.Errorf("expected a service request")
+		return &transport.ReplyError{Code: frame.ErrorCodeInvalidArgument, Message: "expected a service request"}
 	}
 	switch req.Operation {
 	case "status":
@@ -35,7 +35,7 @@ func (p *provider) Handle(_ context.Context, req transport.Message, send func(tr
 		p.enabled = false
 	default:
 		p.mu.Unlock()
-		return fmt.Errorf("unknown Wi-Fi operation")
+		return &transport.ReplyError{Code: frame.ErrorCodeUnsupported, Message: "unknown Wi-Fi operation"}
 	}
 	value := "disabled"
 	if p.enabled {
@@ -73,12 +73,18 @@ func serve(ctx context.Context, cmd *cli.Command) error {
 func call(ctx context.Context, cmd *cli.Command) error {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	reply, err := transport.Exchange(ctx, cmd.String("socket"), transport.Message{
-		Kind: frame.KindCall, Service: "wifi", Operation: cmd.Name,
-	})
-	if err != nil {
-		return err
+	attempt := func(_ func()) error {
+		reply, err := transport.Exchange(ctx, cmd.String("socket"), transport.Message{
+			Kind: frame.KindCall, Service: "wifi", Operation: cmd.Name,
+		})
+		if err != nil {
+			return err
+		}
+		fmt.Fprintln(cmd.Writer, string(reply.Payload))
+		return nil
 	}
-	fmt.Fprintln(cmd.Writer, string(reply.Payload))
-	return nil
+	if cmd.Name == "status" {
+		return transport.RetryUnavailable(ctx, attempt)
+	}
+	return attempt(nil)
 }

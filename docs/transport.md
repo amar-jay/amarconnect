@@ -37,3 +37,21 @@ hold previously sent frames. If a frame write stalls for five seconds, the
 server closes the subscriber's connection and frees its slot. The broker
 accepts up to 128 simultaneous subscriptions across all topics. On reconnect,
 a subscriber receives the latest retained value if one exists.
+
+## Errors and restart recovery
+
+Failure replies include an `ErrorCode` and a diagnostic string. Use the code
+for decisions. Invalid input, missing routes or values, capacity limits,
+unsupported operations, peer unavailability, deadlines, cancellation, and
+internal failures have distinct codes. A missing reply still leaves a
+command's outcome unknown.
+
+The motion watcher reconnects after a connection loss with backoff from 100 ms
+to two seconds. A delivered sample resets that backoff. The publisher discards
+samples it cannot deliver during an outage and sends fresh samples when the
+broker returns. Its subscription receives any retained value on reconnect.
+
+The broker's topic cache is in memory and is empty after restart. The Wi-Fi
+provider owns its current state and can answer a fresh `status` request even
+after the broker restarts. The example retries unavailable status reads within
+its three-second deadline. It sends `enable` and `disable` commands once.

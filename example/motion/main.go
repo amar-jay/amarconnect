@@ -64,7 +64,7 @@ func publish(ctx context.Context, socket string) error {
 			callCtx, cancel := context.WithTimeout(ctx, time.Second)
 			_, err = transport.Exchange(callCtx, socket, transport.Message{Kind: frame.KindPublish, Topic: topic, Payload: payload})
 			cancel()
-			if err != nil {
+			if err != nil && transport.ErrorCode(err) != frame.ErrorCodeUnavailable && transport.ErrorCode(err) != frame.ErrorCodeDeadlineExceeded {
 				return err
 			}
 		}
@@ -72,16 +72,19 @@ func publish(ctx context.Context, socket string) error {
 }
 
 func watch(ctx context.Context, cmd *cli.Command) error {
-	stream, closeConn, err := transport.Open(ctx, cmd.String("socket"), transport.Message{Kind: frame.KindSubscribe, Topic: topic})
-	if err != nil {
-		return err
-	}
-	defer closeConn()
-	for {
-		sample, err := transport.Reply(stream)
+	return transport.RetryUnavailable(ctx, func(progress func()) error {
+		stream, closeConn, err := transport.Open(ctx, cmd.String("socket"), transport.Message{Kind: frame.KindSubscribe, Topic: topic})
 		if err != nil {
 			return err
 		}
-		fmt.Fprintln(cmd.Writer, string(sample.Payload))
-	}
+		defer closeConn()
+		for {
+			sample, err := transport.Reply(stream)
+			if err != nil {
+				return err
+			}
+			progress()
+			fmt.Fprintln(cmd.Writer, string(sample.Payload))
+		}
+	})
 }

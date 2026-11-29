@@ -143,8 +143,20 @@ func (rcv *Message) MutateDeadlineUnixNanos(n int64) bool {
 	return rcv._tab.MutateInt64Slot(16, n)
 }
 
+func (rcv *Message) ErrorCode() ErrorCode {
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(18))
+	if o != 0 {
+		return ErrorCode(rcv._tab.GetByte(o + rcv._tab.Pos))
+	}
+	return 0
+}
+
+func (rcv *Message) MutateErrorCode(n ErrorCode) bool {
+	return rcv._tab.MutateByteSlot(18, byte(n))
+}
+
 func MessageStart(builder *flatbuffers.Builder) {
-	builder.StartObject(7)
+	builder.StartObject(8)
 }
 func MessageAddKind(builder *flatbuffers.Builder, kind Kind) {
 	builder.PrependByteSlot(0, byte(kind), 0)
@@ -169,6 +181,9 @@ func MessageAddError(builder *flatbuffers.Builder, error flatbuffers.UOffsetT) {
 }
 func MessageAddDeadlineUnixNanos(builder *flatbuffers.Builder, deadlineUnixNanos int64) {
 	builder.PrependInt64Slot(6, deadlineUnixNanos, 0)
+}
+func MessageAddErrorCode(builder *flatbuffers.Builder, errorCode ErrorCode) {
+	builder.PrependByteSlot(7, byte(errorCode), 0)
 }
 func MessageEnd(builder *flatbuffers.Builder) flatbuffers.UOffsetT {
 	return builder.EndObject()
