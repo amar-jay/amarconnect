@@ -1,0 +1,11 @@
+namespace motion;
+
+table Acceleration {
+  at_unix_nanos:long;
+  x_meters_per_second_squared:double;
+  y_meters_per_second_squared:double;
+  z_meters_per_second_squared:double;
+}
+
+root_type Acceleration;
+file_identifier "ACCL";

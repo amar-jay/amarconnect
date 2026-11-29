@@ -42,7 +42,7 @@ go run ./example/motiond watch
 ```
 
 The publisher simulates a stationary accelerometer at 5 Hz, with about
-9.81 m/s² on the vertical axis and random noise on all three axes. Each JSON
+9.81 m/s² on the vertical axis and random noise on all three axes. Each
 sample has a timestamp so consumers can check its age.
 
 Run `go run ./example/wifid serve` in another terminal. Then send a command and
@@ -57,3 +57,18 @@ go run ./example/wifid disable
 The Wi-Fi provider starts disabled and stores simulated state in memory. Each
 command replies with the resulting state. The status query works even when the
 state has not changed since the last command.
+
+## Project payload schemas
+
+From a project directory, run `connectc makefile > Makefile` to create a
+Makefile for its payload schemas. Put `.fbs` files under `schema/` and run
+`make schema` there. The generated Go bindings go under `gen/`. For this
+repository, use `make -C example schema`. The generated Makefile uses
+`flatc` from PATH or an explicit `FLATC=/absolute/path/to/flatc`. On Linux
+x86-64 it can also download and verify the pinned GitHub release, then cache
+it in the project's `bin/` directory.
+
+The example project defines its accelerometer payload in
+`example/schema/acceleration.fbs`. Motiond sends FlatBuffers payloads and
+prints decoded readings as JSON in watch mode. Hello and Wi-Fi use text
+payloads. The broker forwards payload bytes independently of their format.
