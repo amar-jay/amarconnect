@@ -43,6 +43,7 @@ type Peer struct {
 type Gateway struct {
 	config            Config
 	tls               *tls.Config
+	pools             map[string]*pool
 	inbound, outbound chan struct{}
 }
 
@@ -66,11 +67,13 @@ func New(config Config, dir string) (*Gateway, error) {
 		return nil, fmt.Errorf("network CA contains no certificates")
 	}
 	identities := make(map[string]bool)
+	pools := make(map[string]*pool)
 	for name, peer := range config.Peers {
 		if name == "" || !validIdentity(peer.Identity) || identities[peer.Identity] {
 			return nil, fmt.Errorf("peer %q requires a unique lowercase DNS identity", name)
 		}
 		identities[peer.Identity] = true
+		pools[name] = &pool{inUse: make(chan struct{}, perPeerLimit)}
 		if peer.Address != "" {
 			host, port, err := net.SplitHostPort(peer.Address)
 			if err != nil || host == "" || port == "" {
@@ -86,6 +89,7 @@ func New(config Config, dir string) (*Gateway, error) {
 	}
 	return &Gateway{
 		config:  config,
+		pools:   pools,
 		tls:     &tls.Config{MinVersion: tls.VersionTLS13, NextProtos: []string{protocol}, Certificates: []tls.Certificate{cert}, RootCAs: roots, ClientCAs: roots},
 		inbound: make(chan struct{}, connectionLimit), outbound: make(chan struct{}, connectionLimit),
 	}, nil
@@ -177,36 +181,21 @@ func (g *Gateway) Forward(ctx context.Context, msg transport.Message) (reply tra
 	if peer.Address == "" {
 		return reply, failure(frame.ErrorCodeUnavailable, "peer has no outbound address")
 	}
-	select {
-	case g.outbound <- struct{}{}:
-		defer func() { <-g.outbound }()
-	default:
-		return reply, failure(frame.ErrorCodeResourceExhausted, "outbound peer connection limit reached")
-	}
-
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	config := g.tls.Clone()
-	config.ServerName = peer.Identity
-	config.VerifyConnection = func(state tls.ConnectionState) error {
-		if state.NegotiatedProtocol != protocol || len(state.PeerCertificates) == 0 || !hasIdentity(state.PeerCertificates[0], peer.Identity) {
-			return fmt.Errorf("unexpected peer identity or protocol")
-		}
-		return nil
-	}
-	conn, err := (&tls.Dialer{Config: config}).DialContext(ctx, "tcp", peer.Address)
+	conn, pool, err := g.acquire(ctx, name, peer)
 	if err != nil {
-		if ctx.Err() != nil {
-			return reply, ctx.Err()
-		}
-		return reply, failure(frame.ErrorCodeUnavailable, "peer TLS connection failed")
+		return reply, err
 	}
-	defer conn.Close()
-	stop := context.AfterFunc(ctx, func() { conn.Close() })
-	defer stop()
+	stop := context.AfterFunc(ctx, func() { conn.NetConn().Close() })
 	msg.Peer = ""
-	reply, err = transport.ExchangePeer(ctx, conn, msg)
+	var advertisedReuse bool
+	reply, advertisedReuse, err = transport.ExchangePeer(ctx, conn, msg)
 	var remoteError *transport.ReplyError
+	reusable := advertisedReuse && (err == nil || errors.As(err, &remoteError)) && ctx.Err() == nil
+	stopped := stop()
+	g.release(pool, conn, reusable && stopped)
+
 	if !errors.As(err, &remoteError) && transport.ErrorCode(err) == frame.ErrorCodeInternal {
 		return transport.Message{}, failure(frame.ErrorCodeUnavailable, "peer exchange failed")
 	}
@@ -272,19 +261,20 @@ func (g *Gateway) Serve(ctx context.Context, local func(context.Context, transpo
 func (g *Gateway) serveConnection(ctx context.Context, raw net.Conn, config *tls.Config, local func(context.Context, transport.Message, func(transport.Message) error) error) {
 	defer func() { <-g.inbound }()
 	defer raw.Close()
-	ctx, cancel := context.WithTimeout(ctx, timeout)
+	handshakeCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	conn := tls.Server(raw, config)
-	if err := conn.HandshakeContext(ctx); err != nil {
+	if err := conn.HandshakeContext(handshakeCtx); err != nil {
 		slog.Warn("peer handshake rejected", "code", frame.ErrorCodePermissionDenied)
 		return
 	}
+	cancel()
 	name, err := g.identify(conn.ConnectionState())
 	if err != nil {
 		return
 	}
 	peer := g.config.Peers[name]
-	transport.ServePeerConn(ctx, conn, func(ctx context.Context, msg transport.Message, send func(transport.Message) error) error {
+	transport.ServePeerConn(ctx, conn, serverIdle, func(ctx context.Context, msg transport.Message, send func(transport.Message) error) error {
 		allowed := msg.Peer == "" && validateRead(msg) == nil
 		if allowed {
 			switch msg.Kind {

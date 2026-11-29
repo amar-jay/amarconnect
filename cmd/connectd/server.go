@@ -23,6 +23,7 @@ func run(ctx context.Context, cfg config, configDir string) error {
 		if err != nil {
 			return fmt.Errorf("configure peers: %w", err)
 		}
+		defer gateway.Close()
 	}
 
 	listener, err := listenUnix(cfg.Socket)

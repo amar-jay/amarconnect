@@ -71,9 +71,20 @@ service/operation pairs and topic names before checking its local routes or
 cache. Only include read-only operations in `allow_calls`. Inbound forwarding,
 publishing, and subscriptions are rejected.
 
-Each TCP connection carries one request and reply and uses bounded local time
-budgets. TCP dialing, handshake, and exchange share at most five seconds on
-the originating broker. The receiver also limits each connection to five
-seconds. There are independent limits of 32 inbound and outbound connections.
-If a remote connection fails or the TCP listener cannot bind, the Unix socket
-continues serving. A subsequent read opens a fresh connection.
+The originating broker pools up to four TLS connections per peer, with one
+request in flight per connection. Each request is independently authorized.
+Dialing, handshaking, waiting for a pool slot, and exchanging frames share a
+five-second budget. The receiver bounds each request separately. A dropped
+caller closes its outbound connection, and remote work remains bounded by the
+relative request deadline.
+
+Idle outbound connections expire after 15 seconds. The receiving broker
+closes idle connections after 30 seconds. There are independent global limits
+of 32 inbound and outbound connections, including idle connections. Timeouts
+and incomplete replies discard the connection. A read that hits a stale
+connection returns an error, and a subsequent read can open a fresh one.
+Local Unix traffic continues independently of peer failures.
+
+Peers negotiate ALPN `amarconnect/1`. The originating broker only pools a
+connection when the peer advertises reuse in its reply. Older peers continue
+using one request per connection.

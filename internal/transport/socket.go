@@ -2,6 +2,7 @@
 package transport
 
 import (
+	"bufio"
 	"context"
 	"encoding/binary"
 	"errors"
@@ -23,6 +24,7 @@ type Message struct {
 	Kind                      frame.Kind
 	Peer                      string
 	budgetMillis              uint32
+	reusableConnection        bool
 	Service, Operation, Topic string
 	Payload                   []byte
 	PayloadType               string
@@ -92,7 +94,7 @@ func Read(r io.Reader) (message Message, err error) {
 	if err := ValidatePayloadType(payload, payloadType); err != nil {
 		return Message{}, err
 	}
-	return Message{Kind: kind, Peer: string(f.Peer()), budgetMillis: f.BudgetMillis(), Service: string(f.Service()), Operation: string(f.Operation()),
+	return Message{Kind: kind, Peer: string(f.Peer()), budgetMillis: f.BudgetMillis(), reusableConnection: f.ReusableConnection(), Service: string(f.Service()), Operation: string(f.Operation()),
 		Topic: string(f.Topic()), Payload: payload, PayloadType: payloadType, Error: string(f.Error()), ErrorCode: f.ErrorCode(), deadlineUnixNanos: f.DeadlineUnixNanos(), ReceivedBytes: int(size) + len(header)}, nil
 }
 
@@ -116,6 +118,7 @@ func encode(m Message) ([]byte, error) {
 	frame.MessageAddKind(b, m.Kind)
 	frame.MessageAddPeer(b, peer)
 	frame.MessageAddBudgetMillis(b, m.budgetMillis)
+	frame.MessageAddReusableConnection(b, m.reusableConnection)
 	frame.MessageAddDeadlineUnixNanos(b, m.deadlineUnixNanos)
 	frame.MessageAddService(b, service)
 	frame.MessageAddOperation(b, operation)
@@ -199,6 +202,14 @@ func contextError(ctx context.Context, err error) error {
 }
 
 func Reply(r io.Reader) (Message, error) {
+	msg, err := readReply(r)
+	if err != nil {
+		return Message{}, err
+	}
+	return msg, nil
+}
+
+func readReply(r io.Reader) (Message, error) {
 	m, err := Read(r)
 	if err != nil {
 		return Message{}, err
@@ -211,7 +222,7 @@ func Reply(r io.Reader) (Message, error) {
 		if code == frame.ErrorCodeNone {
 			code = frame.ErrorCodeInternal
 		}
-		return Message{}, &ReplyError{Code: code, Message: m.Error}
+		return m, &ReplyError{Code: code, Message: m.Error}
 	}
 	return m, nil
 }
@@ -231,16 +242,60 @@ func Serve(ctx context.Context, listener net.Listener, handle func(context.Conte
 			}
 			return err
 		}
-		go serveConn(ctx, conn, handle, false)
+		go serveConn(ctx, conn, handle)
 	}
 }
 
-// ServePeerConn serves one authenticated peer using only a relative time budget.
-func ServePeerConn(ctx context.Context, conn net.Conn, handle func(context.Context, Message, func(Message) error) error) {
-	serveConn(ctx, conn, handle, true)
+// ServePeerConn handles sequential requests on an authenticated connection.
+func ServePeerConn(ctx context.Context, conn net.Conn, idle time.Duration, handle func(context.Context, Message, func(Message) error) error) {
+	stop := context.AfterFunc(ctx, func() { conn.Close() })
+	defer stop()
+	reader := bufio.NewReader(conn)
+	for ctx.Err() == nil {
+		if conn.SetReadDeadline(time.Now().Add(idle)) != nil {
+			return
+		}
+		if _, err := reader.Peek(1); err != nil {
+			return
+		}
+		if conn.SetReadDeadline(time.Now().Add(frameTimeout)) != nil {
+			return
+		}
+		msg, err := Read(reader)
+		if err != nil || msg.budgetMillis == 0 {
+			return
+		}
+		requestCtx, cancel := context.WithTimeout(ctx, min(frameTimeout, time.Duration(msg.budgetMillis)*time.Millisecond))
+		sent := false
+		var writeErr error
+		send := func(reply Message) error {
+			if sent {
+				return errors.New("peer requests receive exactly one reply")
+			}
+			sent = true
+			reply.Kind, reply.Peer = frame.KindReply, ""
+			reply.deadlineUnixNanos, reply.budgetMillis = 0, 0
+			reply.reusableConnection = true
+			deadline, _ := requestCtx.Deadline()
+			writeErr = conn.SetWriteDeadline(deadline)
+			if writeErr == nil {
+				writeErr = Write(conn, reply)
+			}
+			return writeErr
+		}
+		err = handle(requestCtx, msg, send)
+		if !sent && err != nil {
+			err = send(Message{Error: err.Error(), ErrorCode: ErrorCode(err)})
+		}
+		expired := requestCtx.Err() != nil
+		cancel()
+		if !sent || writeErr != nil || err != nil || expired {
+			return
+		}
+	}
 }
 
-func serveConn(ctx context.Context, conn net.Conn, handle func(context.Context, Message, func(Message) error) error, peer bool) {
+func serveConn(ctx context.Context, conn net.Conn, handle func(context.Context, Message, func(Message) error) error) {
 
 	defer conn.Close()
 	ctx, cancel := context.WithCancel(ctx)
@@ -263,14 +318,7 @@ func serveConn(ctx context.Context, conn net.Conn, handle func(context.Context, 
 		cancel()
 	}()
 	requestCtx := ctx
-	if peer {
-		if msg.budgetMillis == 0 {
-			return
-		}
-		var cancelRequest context.CancelFunc
-		requestCtx, cancelRequest = context.WithTimeout(ctx, min(frameTimeout, time.Duration(msg.budgetMillis)*time.Millisecond))
-		defer cancelRequest()
-	} else if msg.Kind != frame.KindSubscribe && msg.deadlineUnixNanos != 0 {
+	if msg.Kind != frame.KindSubscribe && msg.deadlineUnixNanos != 0 {
 		var cancelRequest context.CancelFunc
 		requestCtx, cancelRequest = context.WithDeadline(ctx, time.Unix(0, msg.deadlineUnixNanos))
 		defer cancelRequest()
@@ -282,6 +330,7 @@ func serveConn(ctx context.Context, conn net.Conn, handle func(context.Context, 
 		}
 		reply.deadlineUnixNanos = 0
 		reply.budgetMillis = 0
+		reply.reusableConnection = false
 		reply.Peer = ""
 		reply.Kind = frame.KindReply
 		deadline := time.Now().Add(frameTimeout)
@@ -302,23 +351,23 @@ func serveConn(ctx context.Context, conn net.Conn, handle func(context.Context, 
 }
 
 // ExchangePeer sends one request on an authenticated connection.
-func ExchangePeer(ctx context.Context, conn net.Conn, msg Message) (Message, error) {
+func ExchangePeer(ctx context.Context, conn net.Conn, msg Message) (Message, bool, error) {
 	deadline, ok := ctx.Deadline()
 	if !ok {
-		return Message{}, errors.New("peer exchange requires a deadline")
+		return Message{}, false, errors.New("peer exchange requires a deadline")
 	}
 	remaining := time.Until(deadline)
 	if remaining <= 0 {
-		return Message{}, context.DeadlineExceeded
+		return Message{}, false, context.DeadlineExceeded
 	}
 	msg.deadlineUnixNanos = 0
 	msg.budgetMillis = uint32(max(1, min(remaining, frameTimeout).Milliseconds()))
 	if err := conn.SetDeadline(deadline); err != nil {
-		return Message{}, err
+		return Message{}, false, err
 	}
 	if err := Write(conn, msg); err != nil {
-		return Message{}, contextError(ctx, err)
+		return Message{}, false, contextError(ctx, err)
 	}
-	reply, err := Reply(conn)
-	return reply, contextError(ctx, err)
+	reply, err := readReply(conn)
+	return reply, reply.reusableConnection, contextError(ctx, err)
 }

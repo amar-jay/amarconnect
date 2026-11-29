@@ -16,6 +16,7 @@ table Message {
   payload_type:string;
   peer:string;
   budget_millis:uint;
+  reusable_connection:bool;
 }
 
 root_type Message;

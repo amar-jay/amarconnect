@@ -183,8 +183,20 @@ func (rcv *Message) MutateBudgetMillis(n uint32) bool {
 	return rcv._tab.MutateUint32Slot(24, n)
 }
 
+func (rcv *Message) ReusableConnection() bool {
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(26))
+	if o != 0 {
+		return rcv._tab.GetBool(o + rcv._tab.Pos)
+	}
+	return false
+}
+
+func (rcv *Message) MutateReusableConnection(n bool) bool {
+	return rcv._tab.MutateBoolSlot(26, n)
+}
+
 func MessageStart(builder *flatbuffers.Builder) {
-	builder.StartObject(11)
+	builder.StartObject(12)
 }
 func MessageAddKind(builder *flatbuffers.Builder, kind Kind) {
 	builder.PrependByteSlot(0, byte(kind), 0)
@@ -221,6 +233,9 @@ func MessageAddPeer(builder *flatbuffers.Builder, peer flatbuffers.UOffsetT) {
 }
 func MessageAddBudgetMillis(builder *flatbuffers.Builder, budgetMillis uint32) {
 	builder.PrependUint32Slot(10, budgetMillis, 0)
+}
+func MessageAddReusableConnection(builder *flatbuffers.Builder, reusableConnection bool) {
+	builder.PrependBoolSlot(11, reusableConnection, false)
 }
 func MessageEnd(builder *flatbuffers.Builder) flatbuffers.UOffsetT {
 	return builder.EndObject()
