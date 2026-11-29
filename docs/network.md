@@ -91,3 +91,13 @@ Local Unix traffic continues independently of peer failures.
 Peers negotiate ALPN `amarconnect/1`. The originating broker only pools a
 connection when the peer advertises reuse in its reply. Older peers continue
 using one request per connection.
+
+
+The broker shares a limit of 256 connections across its Unix and TLS listeners
+and its outbound provider and peer dials. Up to 192 connections can be inbound,
+leaving space for outbound work. Open pooled TLS connections count until they
+close. When the shared budget is full, the listener closes the newly accepted
+connection and waits 250 ms before accepting again. Outbound dials return
+`ResourceExhausted` when no slot is available. Unix and TLS listeners also
+wait 250 ms before retrying descriptor exhaustion. These limits count
+connections. Listening sockets and other process descriptors are separate.

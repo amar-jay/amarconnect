@@ -121,6 +121,9 @@ func (p *PeerRPC) Exchange(ctx context.Context, name string, msg transport.Messa
 	conn, pool, err := p.pool.acquire(ctx, name, func(ctx context.Context) (net.Conn, error) {
 		conn, err := p.tls.Dial(ctx, peer.Address, peer.Identity)
 		if err != nil {
+			if transport.ErrorCode(err) == frame.ErrorCodeResourceExhausted {
+				return nil, err
+			}
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
 			}

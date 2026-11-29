@@ -18,6 +18,7 @@ var _ peers.Transport = (*tcptls.PeerRPC)(nil)
 func run(ctx context.Context, cfg config, configDir string) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	ctx = transport.WithConnectionBudget(ctx, 256, 192)
 
 	var gateway *peers.Gateway
 	if cfg.Network != nil {

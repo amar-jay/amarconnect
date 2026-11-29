@@ -8,7 +8,6 @@ import (
 	"errors"
 	"io"
 	"net"
-	"syscall"
 	"time"
 
 	"amarconnect/api/frame"
@@ -162,7 +161,9 @@ func Write(w io.Writer, m Message) error {
 }
 
 func Open(ctx context.Context, socket string, m Message) (net.Conn, func(), error) {
-	conn, err := (&net.Dialer{}).DialContext(ctx, "unix", socket)
+	conn, err := Dial(ctx, func() (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, "unix", socket)
+	})
 	if err != nil {
 		return nil, nil, err
 	}
@@ -243,23 +244,12 @@ func Serve(ctx context.Context, listener net.Listener, handle func(context.Conte
 	stop := context.AfterFunc(ctx, func() { listener.Close() })
 	defer stop()
 	for {
-		conn, err := listener.Accept()
+		conn, err := Accept(ctx, listener)
 		if err != nil {
 			if ctx.Err() != nil {
 				return nil
 			}
-			if !errors.Is(err, syscall.EMFILE) && !errors.Is(err, syscall.ENFILE) {
-				return err
-			}
-
-			timer := time.NewTimer(acceptRetryDelay)
-			select {
-			case <-ctx.Done():
-				timer.Stop()
-				return nil
-			case <-timer.C:
-				continue
-			}
+			return err
 		}
 		go serveConn(ctx, conn, handle)
 	}

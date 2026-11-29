@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"amarconnect/api/frame"
+	"amarconnect/internal/transport"
 )
 
 const peerProtocol = "amarconnect/1"
@@ -63,11 +64,13 @@ func (t *PeerTLS) Dial(ctx context.Context, address, identity string) (net.Conn,
 		}
 		return nil
 	}
-	conn, err := (&tls.Dialer{Config: config}).DialContext(ctx, "tcp", address)
-	if err != nil {
-		return nil, err
-	}
-	return peerConn{conn.(*tls.Conn)}, nil
+	return transport.Dial(ctx, func() (net.Conn, error) {
+		conn, err := (&tls.Dialer{Config: config}).DialContext(ctx, "tcp", address)
+		if err != nil {
+			return nil, err
+		}
+		return peerConn{conn.(*tls.Conn)}, nil
+	})
 }
 
 func verifiedDNSNames(state tls.ConnectionState) ([]string, error) {
@@ -94,7 +97,7 @@ func (t *PeerTLS) Serve(ctx context.Context, address string, limit int, handshak
 	slots := make(chan struct{}, limit)
 	slog.Info("peer listener ready", "address", listener.Addr())
 	for {
-		raw, err := listener.Accept()
+		raw, err := transport.Accept(ctx, listener)
 		if err != nil {
 			if ctx.Err() != nil {
 				return nil
