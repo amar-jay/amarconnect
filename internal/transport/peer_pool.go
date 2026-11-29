@@ -1,4 +1,4 @@
-package peers
+package transport
 
 import (
 	"context"
@@ -32,7 +32,7 @@ type connectionPool struct {
 	outbound chan struct{}
 }
 
-func newConnectionPool(peers map[string]Peer) *connectionPool {
+func newConnectionPool(peers map[string]PeerEndpoint) *connectionPool {
 	cp := &connectionPool{pools: make(map[string]*pool), outbound: make(chan struct{}, connectionLimit)}
 	for name := range peers {
 		cp.pools[name] = &pool{inUse: make(chan struct{}, perPeerLimit)}
@@ -67,13 +67,13 @@ func (g *connectionPool) acquire(ctx context.Context, name string, dial func(con
 	p.mu.Unlock()
 	if closed {
 		<-p.inUse
-		return nil, nil, failure(frame.ErrorCodeUnavailable, "peer pool is closed")
+		return nil, nil, &ReplyError{Code: frame.ErrorCodeUnavailable, Message: "peer pool is closed"}
 	}
 	select {
 	case g.outbound <- struct{}{}:
 	default:
 		<-p.inUse
-		return nil, nil, failure(frame.ErrorCodeResourceExhausted, "outbound peer connection limit reached")
+		return nil, nil, &ReplyError{Code: frame.ErrorCodeResourceExhausted, Message: "outbound peer connection limit reached"}
 	}
 	conn, err := dial(ctx)
 	if err != nil {

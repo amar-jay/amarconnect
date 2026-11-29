@@ -2,7 +2,6 @@ package peers
 
 import (
 	"fmt"
-	"net"
 	"strings"
 )
 
@@ -22,18 +21,7 @@ type Peer struct {
 }
 
 func (config Config) validate() error {
-	identities := make(map[string]bool)
 	for name, peer := range config.Peers {
-		if name == "" || !validIdentity(peer.Identity) || identities[peer.Identity] {
-			return fmt.Errorf("peer %q requires a unique lowercase DNS identity", name)
-		}
-		identities[peer.Identity] = true
-		if peer.Address != "" {
-			host, port, err := net.SplitHostPort(peer.Address)
-			if err != nil || host == "" || port == "" {
-				return fmt.Errorf("peer %q requires a host:port address", name)
-			}
-		}
 		for _, call := range peer.AllowCalls {
 			service, operation, ok := strings.Cut(call, "/")
 			if !ok || service == "" || operation == "" || strings.Contains(operation, "/") {
@@ -42,21 +30,4 @@ func (config Config) validate() error {
 		}
 	}
 	return nil
-}
-
-func validIdentity(name string) bool {
-	if len(name) > 253 || net.ParseIP(name) != nil {
-		return false
-	}
-	for _, label := range strings.Split(name, ".") {
-		if len(label) == 0 || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
-			return false
-		}
-		for _, ch := range label {
-			if (ch < 'a' || ch > 'z') && (ch < '0' || ch > '9') && ch != '-' {
-				return false
-			}
-		}
-	}
-	return true
 }

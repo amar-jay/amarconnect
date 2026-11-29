@@ -12,15 +12,26 @@ import (
 	"amarconnect/internal/transport"
 )
 
+var _ peers.Transport = (*transport.PeerRPC)(nil)
+
 func run(ctx context.Context, cfg config, configDir string) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
 	var gateway *peers.Gateway
 	if cfg.Network != nil {
-		var err error
-		gateway, err = peers.New(*cfg.Network, configDir)
+		config := cfg.Network
+		endpoints := make(map[string]transport.PeerEndpoint, len(config.Peers))
+		for name, peer := range config.Peers {
+			endpoints[name] = transport.PeerEndpoint{Address: peer.Address, Identity: peer.Identity}
+		}
+		network, err := transport.NewPeerRPC(config.Listen, config.Certificate, config.PrivateKey, config.CA, configDir, endpoints)
 		if err != nil {
+			return fmt.Errorf("configure peer transport: %w", err)
+		}
+		gateway, err = peers.New(*config, network)
+		if err != nil {
+			network.Close()
 			return fmt.Errorf("configure peers: %w", err)
 		}
 		defer gateway.Close()
