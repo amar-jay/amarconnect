@@ -2,8 +2,7 @@ package peers
 
 import (
 	"context"
-	"crypto/tls"
-	"fmt"
+	"net"
 	"sync"
 	"time"
 
@@ -13,11 +12,10 @@ import (
 const (
 	perPeerLimit = 4
 	poolIdle     = 15 * time.Second
-	serverIdle   = 30 * time.Second
 )
 
 type idleConn struct {
-	conn  *tls.Conn
+	conn  net.Conn
 	since time.Time
 	timer *time.Timer
 }
@@ -29,7 +27,20 @@ type pool struct {
 	closed bool
 }
 
-func (g *Gateway) acquire(ctx context.Context, name string, peer Peer) (*tls.Conn, *pool, error) {
+type connectionPool struct {
+	pools    map[string]*pool
+	outbound chan struct{}
+}
+
+func newConnectionPool(peers map[string]Peer) *connectionPool {
+	cp := &connectionPool{pools: make(map[string]*pool), outbound: make(chan struct{}, connectionLimit)}
+	for name := range peers {
+		cp.pools[name] = &pool{inUse: make(chan struct{}, perPeerLimit)}
+	}
+	return cp
+}
+
+func (g *connectionPool) acquire(ctx context.Context, name string, dial func(context.Context) (net.Conn, error)) (net.Conn, *pool, error) {
 	p := g.pools[name]
 	if err := ctx.Err(); err != nil {
 		return nil, nil, err
@@ -64,27 +75,16 @@ func (g *Gateway) acquire(ctx context.Context, name string, peer Peer) (*tls.Con
 		<-p.inUse
 		return nil, nil, failure(frame.ErrorCodeResourceExhausted, "outbound peer connection limit reached")
 	}
-	config := g.tls.Clone()
-	config.ServerName = peer.Identity
-	config.VerifyConnection = func(state tls.ConnectionState) error {
-		if state.NegotiatedProtocol != protocol || len(state.PeerCertificates) == 0 || !hasIdentity(state.PeerCertificates[0], peer.Identity) {
-			return fmt.Errorf("unexpected peer identity or protocol")
-		}
-		return nil
-	}
-	conn, err := (&tls.Dialer{Config: config}).DialContext(ctx, "tcp", peer.Address)
+	conn, err := dial(ctx)
 	if err != nil {
 		<-g.outbound
 		<-p.inUse
-		if ctx.Err() != nil {
-			return nil, nil, ctx.Err()
-		}
-		return nil, nil, failure(frame.ErrorCodeUnavailable, "peer TLS connection failed")
+		return nil, nil, err
 	}
-	return conn.(*tls.Conn), p, nil
+	return conn, p, nil
 }
 
-func (g *Gateway) release(p *pool, conn *tls.Conn, reusable bool) {
+func (g *connectionPool) release(p *pool, conn net.Conn, reusable bool) {
 	defer func() { <-p.inUse }()
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -109,13 +109,13 @@ func (g *Gateway) release(p *pool, conn *tls.Conn, reusable bool) {
 	})
 }
 
-func (g *Gateway) closeConnection(conn *tls.Conn) {
-	conn.NetConn().Close()
+func (g *connectionPool) closeConnection(conn net.Conn) {
+	conn.Close()
 	<-g.outbound
 }
 
-// Close releases idle connections and prevents active ones from being pooled again.
-func (g *Gateway) Close() {
+// close releases idle connections and prevents active ones from being pooled again.
+func (g *connectionPool) close() {
 	for _, p := range g.pools {
 		p.mu.Lock()
 		p.closed = true
