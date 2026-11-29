@@ -2,7 +2,7 @@ namespace frame;
 
 enum Kind : ubyte { Unknown = 0, Call = 2, Publish = 3, Subscribe = 4, Latest = 5, Handle = 6, Reply = 7 }
 
-enum ErrorCode : ubyte { None, InvalidArgument, NotFound, Unavailable, DeadlineExceeded, ResourceExhausted, Internal, Canceled, Unsupported, RateLimited }
+enum ErrorCode : ubyte { None, InvalidArgument, NotFound, Unavailable, DeadlineExceeded, ResourceExhausted, Internal, Canceled, Unsupported, RateLimited, PermissionDenied }
 
 table Message {
   kind:Kind;
@@ -14,6 +14,8 @@ table Message {
   deadline_unix_nanos:long;
   error_code:ErrorCode;
   payload_type:string;
+  peer:string;
+  budget_millis:uint;
 }
 
 root_type Message;

@@ -12,7 +12,7 @@ enforces which information each peer is authorized to receive. Local operations
 must not depend on a working remote connection.
 
 The daemon supports local request/reply and pub/sub over Unix sockets. Remote transport
-and gateway authorization remain architectural goals. Implement features
+and gateway authorization currently support explicitly authorized peer reads. Implement features
 incrementally when requested.
 
 # Future hypotheses

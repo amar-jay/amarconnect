@@ -46,6 +46,7 @@ func generateCommand() *cli.Command {
 
 func generate(path string, required bool) error {
 	var config struct {
+		Network  map[string]any
 		Socket   string
 		Services map[string]string
 		PubSub   map[string]int

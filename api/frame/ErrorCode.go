@@ -17,6 +17,7 @@ const (
 	ErrorCodeCanceled          ErrorCode = 7
 	ErrorCodeUnsupported       ErrorCode = 8
 	ErrorCodeRateLimited       ErrorCode = 9
+	ErrorCodePermissionDenied  ErrorCode = 10
 )
 
 var EnumNamesErrorCode = map[ErrorCode]string{
@@ -30,6 +31,7 @@ var EnumNamesErrorCode = map[ErrorCode]string{
 	ErrorCodeCanceled:          "Canceled",
 	ErrorCodeUnsupported:       "Unsupported",
 	ErrorCodeRateLimited:       "RateLimited",
+	ErrorCodePermissionDenied:  "PermissionDenied",
 }
 
 var EnumValuesErrorCode = map[string]ErrorCode{
@@ -43,6 +45,7 @@ var EnumValuesErrorCode = map[string]ErrorCode{
 	"Canceled":          ErrorCodeCanceled,
 	"Unsupported":       ErrorCodeUnsupported,
 	"RateLimited":       ErrorCodeRateLimited,
+	"PermissionDenied":  ErrorCodePermissionDenied,
 }
 
 func (v ErrorCode) String() string {

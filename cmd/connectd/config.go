@@ -6,10 +6,12 @@ import (
 	"path/filepath"
 
 	"amarconnect/internal/messaging"
+	"amarconnect/internal/peers"
 	"github.com/pelletier/go-toml/v2"
 )
 
 type config struct {
+	Network  *peers.Config     `toml:"network"`
 	Codegen  map[string]any    `toml:"codegen"`
 	Socket   string            `toml:"socket"`
 	Services map[string]string `toml:"services"`

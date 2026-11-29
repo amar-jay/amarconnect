@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 
 	"github.com/urfave/cli/v3"
 )
@@ -25,7 +26,7 @@ func newCommand() *cli.Command {
 			if err != nil {
 				return err
 			}
-			return run(ctx, cfg.Socket, cfg.Services, cfg.limits())
+			return run(ctx, cfg, filepath.Dir(cmd.String("config")))
 		},
 	}
 }

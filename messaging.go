@@ -57,6 +57,7 @@ const (
 	ErrorCodeCanceled          = frame.ErrorCodeCanceled
 	ErrorCodeUnsupported       = frame.ErrorCodeUnsupported
 	ErrorCodeRateLimited       = frame.ErrorCodeRateLimited
+	ErrorCodePermissionDenied  = frame.ErrorCodePermissionDenied
 )
 
 // CodeOf returns the messaging code for an error.

@@ -163,8 +163,28 @@ func (rcv *Message) PayloadType() []byte {
 	return nil
 }
 
+func (rcv *Message) Peer() []byte {
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(22))
+	if o != 0 {
+		return rcv._tab.ByteVector(o + rcv._tab.Pos)
+	}
+	return nil
+}
+
+func (rcv *Message) BudgetMillis() uint32 {
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(24))
+	if o != 0 {
+		return rcv._tab.GetUint32(o + rcv._tab.Pos)
+	}
+	return 0
+}
+
+func (rcv *Message) MutateBudgetMillis(n uint32) bool {
+	return rcv._tab.MutateUint32Slot(24, n)
+}
+
 func MessageStart(builder *flatbuffers.Builder) {
-	builder.StartObject(9)
+	builder.StartObject(11)
 }
 func MessageAddKind(builder *flatbuffers.Builder, kind Kind) {
 	builder.PrependByteSlot(0, byte(kind), 0)
@@ -195,6 +215,12 @@ func MessageAddErrorCode(builder *flatbuffers.Builder, errorCode ErrorCode) {
 }
 func MessageAddPayloadType(builder *flatbuffers.Builder, payloadType flatbuffers.UOffsetT) {
 	builder.PrependUOffsetTSlot(8, flatbuffers.UOffsetT(payloadType), 0)
+}
+func MessageAddPeer(builder *flatbuffers.Builder, peer flatbuffers.UOffsetT) {
+	builder.PrependUOffsetTSlot(9, flatbuffers.UOffsetT(peer), 0)
+}
+func MessageAddBudgetMillis(builder *flatbuffers.Builder, budgetMillis uint32) {
+	builder.PrependUint32Slot(10, budgetMillis, 0)
 }
 func MessageEnd(builder *flatbuffers.Builder) flatbuffers.UOffsetT {
 	return builder.EndObject()

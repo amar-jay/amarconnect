@@ -21,6 +21,8 @@ const (
 
 type Message struct {
 	Kind                      frame.Kind
+	Peer                      string
+	budgetMillis              uint32
 	Service, Operation, Topic string
 	Payload                   []byte
 	PayloadType               string
@@ -90,7 +92,7 @@ func Read(r io.Reader) (message Message, err error) {
 	if err := ValidatePayloadType(payload, payloadType); err != nil {
 		return Message{}, err
 	}
-	return Message{Kind: kind, Service: string(f.Service()), Operation: string(f.Operation()),
+	return Message{Kind: kind, Peer: string(f.Peer()), budgetMillis: f.BudgetMillis(), Service: string(f.Service()), Operation: string(f.Operation()),
 		Topic: string(f.Topic()), Payload: payload, PayloadType: payloadType, Error: string(f.Error()), ErrorCode: f.ErrorCode(), deadlineUnixNanos: f.DeadlineUnixNanos(), ReceivedBytes: int(size) + len(header)}, nil
 }
 
@@ -101,7 +103,7 @@ func encode(m Message) ([]byte, error) {
 	if err := ValidatePayloadType(m.Payload, m.PayloadType); err != nil {
 		return nil, err
 	}
-	if len(m.Payload)+len(m.Service)+len(m.Operation)+len(m.Topic)+len(m.Error) > maxFrame-128 {
+	if len(m.Payload)+len(m.Service)+len(m.Operation)+len(m.Topic)+len(m.Error)+len(m.Peer) > maxFrame-128 {
 		return nil, errors.New("message too large")
 	}
 	b := flatbuffers.NewBuilder(256)
@@ -109,8 +111,11 @@ func encode(m Message) ([]byte, error) {
 	topic, failure := b.CreateString(m.Topic), b.CreateString(m.Error)
 	payload := b.CreateByteVector(m.Payload)
 	payloadType := b.CreateString(m.PayloadType)
+	peer := b.CreateString(m.Peer)
 	frame.MessageStart(b)
 	frame.MessageAddKind(b, m.Kind)
+	frame.MessageAddPeer(b, peer)
+	frame.MessageAddBudgetMillis(b, m.budgetMillis)
 	frame.MessageAddDeadlineUnixNanos(b, m.deadlineUnixNanos)
 	frame.MessageAddService(b, service)
 	frame.MessageAddOperation(b, operation)
@@ -226,51 +231,94 @@ func Serve(ctx context.Context, listener net.Listener, handle func(context.Conte
 			}
 			return err
 		}
-		go func() {
-			defer conn.Close()
-			ctx, cancel := context.WithCancel(ctx)
-			defer cancel()
-			stop := context.AfterFunc(ctx, func() { conn.Close() })
-			defer stop()
-			conn.SetReadDeadline(time.Now().Add(frameTimeout))
-			msg, err := Read(conn)
-			if err != nil {
-				return
-			}
-			conn.SetReadDeadline(time.Time{})
-			go func() {
-				var extra [1]byte
-				conn.Read(extra[:])
-				cancel()
-			}()
-			requestCtx := ctx
-			if msg.Kind != frame.KindSubscribe && msg.deadlineUnixNanos != 0 {
-				var cancelRequest context.CancelFunc
-				requestCtx, cancelRequest = context.WithDeadline(ctx, time.Unix(0, msg.deadlineUnixNanos))
-				defer cancelRequest()
-			}
-			writeFailed := false
-			send := func(reply Message) error {
-				if err := requestCtx.Err(); err != nil {
-					return err
-				}
-				reply.deadlineUnixNanos = 0
-				reply.Kind = frame.KindReply
-				deadline := time.Now().Add(frameTimeout)
-				if until, ok := requestCtx.Deadline(); ok && until.Before(deadline) {
-					deadline = until
-				}
-				conn.SetWriteDeadline(deadline)
-				err := Write(conn, reply)
-				writeFailed = err != nil
-				return err
-			}
-			if requestCtx.Err() != nil {
-				return
-			}
-			if err := handle(requestCtx, msg, send); err != nil && !writeFailed {
-				_ = send(Message{Error: err.Error(), ErrorCode: ErrorCode(err)})
-			}
-		}()
+		go serveConn(ctx, conn, handle, false)
 	}
+}
+
+// ServePeerConn serves one authenticated peer using only a relative time budget.
+func ServePeerConn(ctx context.Context, conn net.Conn, handle func(context.Context, Message, func(Message) error) error) {
+	serveConn(ctx, conn, handle, true)
+}
+
+func serveConn(ctx context.Context, conn net.Conn, handle func(context.Context, Message, func(Message) error) error, peer bool) {
+
+	defer conn.Close()
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	stop := context.AfterFunc(ctx, func() { conn.Close() })
+	defer stop()
+	readDeadline := time.Now().Add(frameTimeout)
+	if deadline, ok := ctx.Deadline(); ok && deadline.Before(readDeadline) {
+		readDeadline = deadline
+	}
+	conn.SetReadDeadline(readDeadline)
+	msg, err := Read(conn)
+	if err != nil {
+		return
+	}
+	conn.SetReadDeadline(time.Time{})
+	go func() {
+		var extra [1]byte
+		conn.Read(extra[:])
+		cancel()
+	}()
+	requestCtx := ctx
+	if peer {
+		if msg.budgetMillis == 0 {
+			return
+		}
+		var cancelRequest context.CancelFunc
+		requestCtx, cancelRequest = context.WithTimeout(ctx, min(frameTimeout, time.Duration(msg.budgetMillis)*time.Millisecond))
+		defer cancelRequest()
+	} else if msg.Kind != frame.KindSubscribe && msg.deadlineUnixNanos != 0 {
+		var cancelRequest context.CancelFunc
+		requestCtx, cancelRequest = context.WithDeadline(ctx, time.Unix(0, msg.deadlineUnixNanos))
+		defer cancelRequest()
+	}
+	writeFailed := false
+	send := func(reply Message) error {
+		if err := requestCtx.Err(); err != nil {
+			return err
+		}
+		reply.deadlineUnixNanos = 0
+		reply.budgetMillis = 0
+		reply.Peer = ""
+		reply.Kind = frame.KindReply
+		deadline := time.Now().Add(frameTimeout)
+		if until, ok := requestCtx.Deadline(); ok && until.Before(deadline) {
+			deadline = until
+		}
+		conn.SetWriteDeadline(deadline)
+		err := Write(conn, reply)
+		writeFailed = err != nil
+		return err
+	}
+	if requestCtx.Err() != nil {
+		return
+	}
+	if err := handle(requestCtx, msg, send); err != nil && !writeFailed {
+		_ = send(Message{Error: err.Error(), ErrorCode: ErrorCode(err)})
+	}
+}
+
+// ExchangePeer sends one request on an authenticated connection.
+func ExchangePeer(ctx context.Context, conn net.Conn, msg Message) (Message, error) {
+	deadline, ok := ctx.Deadline()
+	if !ok {
+		return Message{}, errors.New("peer exchange requires a deadline")
+	}
+	remaining := time.Until(deadline)
+	if remaining <= 0 {
+		return Message{}, context.DeadlineExceeded
+	}
+	msg.deadlineUnixNanos = 0
+	msg.budgetMillis = uint32(max(1, min(remaining, frameTimeout).Milliseconds()))
+	if err := conn.SetDeadline(deadline); err != nil {
+		return Message{}, err
+	}
+	if err := Write(conn, msg); err != nil {
+		return Message{}, contextError(ctx, err)
+	}
+	reply, err := Reply(conn)
+	return reply, contextError(ctx, err)
 }
