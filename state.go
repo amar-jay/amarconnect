@@ -7,7 +7,7 @@ import (
 )
 
 // PublishState publishes a service-owned snapshot immediately, on change
-// notifications, and at each refresh interval. Regular refreshes refill the
+// notifications, on broker reconnect, and at each refresh interval. Regular refreshes refill the
 // broker's in-memory topic cache after a restart. Pass nil for changes to
 // refresh on a timer only. A closed changes channel disables notifications.
 //
@@ -25,6 +25,20 @@ func PublishState(
 	if socket == "" || topic == "" || refresh <= 0 || snapshot == nil {
 		return &ReplyError{Code: ErrorCodeInvalidArgument, Message: "socket, topic, positive refresh interval, and snapshot callback are required"}
 	}
+	ctx, cancelWatch := context.WithCancel(ctx)
+	defer cancelWatch()
+	ready := make(chan struct{}, 1)
+	go func() {
+		// Refresh remains available for brokers without readiness watches.
+		_ = WatchBroker(ctx, socket, func(connected bool) {
+			if connected {
+				select {
+				case ready <- struct{}{}:
+				default:
+				}
+			}
+		})
+	}()
 	ticker := time.NewTicker(refresh)
 	defer ticker.Stop()
 	for {
@@ -55,6 +69,7 @@ func PublishState(
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-ticker.C:
+		case <-ready:
 		case _, ok := <-changes:
 			if !ok {
 				changes = nil

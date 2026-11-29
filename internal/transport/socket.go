@@ -40,7 +40,7 @@ type Message struct {
 func validateKind(kind frame.Kind) error {
 	switch kind {
 	case frame.KindCall, frame.KindPublish, frame.KindSubscribe,
-		frame.KindLatest, frame.KindHandle, frame.KindReply:
+		frame.KindLatest, frame.KindHandle, frame.KindReply, frame.KindWatchBroker:
 		return nil
 	default:
 		return &ReplyError{Code: frame.ErrorCodeInvalidArgument, Message: "message kind must be recognized and nonzero"}
@@ -321,7 +321,7 @@ func serveConn(ctx context.Context, conn net.Conn, handle func(context.Context, 
 		cancel()
 	}()
 	requestCtx := ctx
-	if msg.Kind != frame.KindSubscribe && msg.deadlineUnixNanos != 0 {
+	if msg.Kind != frame.KindSubscribe && msg.Kind != frame.KindWatchBroker && msg.deadlineUnixNanos != 0 {
 		var cancelRequest context.CancelFunc
 		requestCtx, cancelRequest = context.WithDeadline(ctx, time.Unix(0, msg.deadlineUnixNanos))
 		defer cancelRequest()

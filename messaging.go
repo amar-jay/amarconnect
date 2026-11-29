@@ -47,6 +47,7 @@ const (
 	KindLatest                 = frame.KindLatest
 	KindHandle                 = frame.KindHandle
 	KindReply                  = frame.KindReply
+	KindWatchBroker            = frame.KindWatchBroker
 	ErrorCodeNone              = frame.ErrorCodeNone
 	ErrorCodeInvalidArgument   = frame.ErrorCodeInvalidArgument
 	ErrorCodeNotFound          = frame.ErrorCodeNotFound

@@ -7,33 +7,36 @@ import "strconv"
 type Kind byte
 
 const (
-	KindUnknown   Kind = 0
-	KindCall      Kind = 2
-	KindPublish   Kind = 3
-	KindSubscribe Kind = 4
-	KindLatest    Kind = 5
-	KindHandle    Kind = 6
-	KindReply     Kind = 7
+	KindUnknown     Kind = 0
+	KindCall        Kind = 2
+	KindPublish     Kind = 3
+	KindSubscribe   Kind = 4
+	KindLatest      Kind = 5
+	KindHandle      Kind = 6
+	KindReply       Kind = 7
+	KindWatchBroker Kind = 8
 )
 
 var EnumNamesKind = map[Kind]string{
-	KindUnknown:   "Unknown",
-	KindCall:      "Call",
-	KindPublish:   "Publish",
-	KindSubscribe: "Subscribe",
-	KindLatest:    "Latest",
-	KindHandle:    "Handle",
-	KindReply:     "Reply",
+	KindUnknown:     "Unknown",
+	KindCall:        "Call",
+	KindPublish:     "Publish",
+	KindSubscribe:   "Subscribe",
+	KindLatest:      "Latest",
+	KindHandle:      "Handle",
+	KindReply:       "Reply",
+	KindWatchBroker: "WatchBroker",
 }
 
 var EnumValuesKind = map[string]Kind{
-	"Unknown":   KindUnknown,
-	"Call":      KindCall,
-	"Publish":   KindPublish,
-	"Subscribe": KindSubscribe,
-	"Latest":    KindLatest,
-	"Handle":    KindHandle,
-	"Reply":     KindReply,
+	"Unknown":     KindUnknown,
+	"Call":        KindCall,
+	"Publish":     KindPublish,
+	"Subscribe":   KindSubscribe,
+	"Latest":      KindLatest,
+	"Handle":      KindHandle,
+	"Reply":       KindReply,
+	"WatchBroker": KindWatchBroker,
 }
 
 func (v Kind) String() string {

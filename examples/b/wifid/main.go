@@ -4,6 +4,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"net"
 	"os"
 	"sync"
@@ -18,6 +19,7 @@ import (
 type provider struct {
 	mu      sync.Mutex
 	enabled bool
+	changes chan struct{}
 }
 
 func (p *provider) Handle(ctx context.Context, req transport.Message, send func(transport.Message) error) error {
@@ -28,6 +30,7 @@ func (p *provider) Handle(ctx context.Context, req transport.Message, send func(
 		return HandleWifiStatus(ctx, req, send, p.status)
 	}
 	p.mu.Lock()
+	previous := p.enabled
 	switch req.Operation {
 	case "enable":
 		p.enabled = true
@@ -39,6 +42,12 @@ func (p *provider) Handle(ctx context.Context, req transport.Message, send func(
 	}
 	enabled := p.enabled
 	p.mu.Unlock()
+	if enabled != previous {
+		select {
+		case p.changes <- struct{}{}:
+		default:
+		}
+	}
 	reply, err := encodeWifiStatus(&demo.WifiStateT{Enabled: enabled})
 	if err != nil {
 		return err
@@ -56,7 +65,11 @@ func main() {
 	os.Exit(cliapp.Run(&cli.Command{
 		Name: "wifid",
 		Commands: []*cli.Command{
-			{Name: "serve", Flags: []cli.Flag{socketFlag("/tmp/amarconnect-b-wifid.sock")}, Action: serve},
+			{Name: "serve", Flags: []cli.Flag{
+				socketFlag("/tmp/amarconnect-b-wifid.sock"),
+				&cli.StringFlag{Name: "broker", Value: "/tmp/amarconnect-b.sock", Usage: "Broker socket for publishing state"},
+			}, Action: serve},
+			{Name: "latest", Usage: "Read the broker’s cached Wi-Fi state", Flags: []cli.Flag{socketFlag("/tmp/amarconnect-b.sock")}, Action: latest},
 			{Name: "status", Flags: []cli.Flag{socketFlag("/tmp/amarconnect-b.sock")}, Action: call},
 			{Name: "enable", Flags: []cli.Flag{socketFlag("/tmp/amarconnect-b.sock")}, Action: call},
 			{Name: "disable", Flags: []cli.Flag{socketFlag("/tmp/amarconnect-b.sock")}, Action: call},
@@ -74,7 +87,22 @@ func serve(ctx context.Context, cmd *cli.Command) error {
 		return err
 	}
 	defer listener.Close()
-	return transport.Serve(ctx, listener, (&provider{}).Handle)
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	p := &provider{changes: make(chan struct{}, 1)}
+	go func() {
+		err := transport.PublishState(ctx, cmd.String("broker"), wifiTopic, time.Minute, p.changes, func(ctx context.Context) (transport.Message, error) {
+			state, err := p.status(ctx)
+			if err != nil {
+				return transport.Message{}, err
+			}
+			return encodeWifiStatus(state)
+		})
+		if err != nil && ctx.Err() == nil {
+			slog.Error("Wi-Fi state publisher stopped", "error", err)
+		}
+	}()
+	return transport.Serve(ctx, listener, p.Handle)
 }
 
 func call(ctx context.Context, cmd *cli.Command) error {
@@ -101,15 +129,33 @@ func call(ctx context.Context, cmd *cli.Command) error {
 			}
 			enabled = state.Enabled
 		}
-		value := "disabled"
-		if enabled {
-			value = "enabled"
-		}
-		fmt.Fprintln(cmd.Writer, value)
-		return nil
+		return printState(cmd, enabled)
 	}
 	if cmd.Name == "status" {
 		return transport.RetryUnavailable(ctx, attempt)
 	}
 	return attempt(nil)
+}
+
+const wifiTopic = "wifi.state"
+
+func latest(ctx context.Context, cmd *cli.Command) error {
+	reply, err := transport.Exchange(ctx, cmd.String("socket"), transport.Message{Kind: transport.KindLatest, Topic: wifiTopic})
+	if err != nil {
+		return err
+	}
+	state, err := decodeWifiStatus(reply)
+	if err != nil {
+		return err
+	}
+	return printState(cmd, state.Enabled)
+}
+
+func printState(cmd *cli.Command, enabled bool) error {
+	value := "disabled"
+	if enabled {
+		value = "enabled"
+	}
+	_, err := fmt.Fprintln(cmd.Writer, value)
+	return err
 }

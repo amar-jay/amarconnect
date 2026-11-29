@@ -1,6 +1,6 @@
 namespace frame;
 
-enum Kind : ubyte { Unknown = 0, Call = 2, Publish = 3, Subscribe = 4, Latest = 5, Handle = 6, Reply = 7 }
+enum Kind : ubyte { Unknown = 0, Call = 2, Publish = 3, Subscribe = 4, Latest = 5, Handle = 6, Reply = 7, WatchBroker = 8 }
 
 enum ErrorCode : ubyte { None, InvalidArgument, NotFound, Unavailable, DeadlineExceeded, ResourceExhausted, Internal, Canceled, Unsupported, RateLimited, PermissionDenied }
 

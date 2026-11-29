@@ -104,3 +104,17 @@ authoritative current state.
 
 Until the owner can publish again, a restarted broker has no value for that
 topic. The helper adds no persistence.
+
+### Broker readiness
+
+`amarconnect.WatchBroker` opens a local readiness session. It reports ready
+after the broker acknowledges the watch, and reports disconnected on loss of
+the session. Heartbeats every two seconds keep idle sessions alive. Six
+seconds without a complete frame triggers reconnect with bounded backoff.
+Cancel the context to stop the watch. Readiness describes the broker socket.
+A call to an unknown service returns `NotFound`. A configured provider that
+cannot be reached returns `Unavailable`. Commands are sent once per call.
+
+`PublishState` also listens for readiness. It republishes on a new broker
+session, so the refresh interval does not determine restart recovery time.
+Periodic refresh still covers transient publication failures and older brokers.

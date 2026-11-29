@@ -4,7 +4,9 @@ package messaging
 import (
 	"bytes"
 	"context"
+	"errors"
 	"maps"
+	"net"
 	"sync"
 	"time"
 
@@ -20,6 +22,7 @@ type Broker struct {
 	mu              sync.Mutex
 	latest          map[string]*publication
 	subscriberCount int
+	lifecycle       chan struct{}
 	watchers        map[string]map[chan *publication]struct{}
 }
 
@@ -31,12 +34,13 @@ type publication struct {
 // New creates a broker with a fixed set of service routes.
 func New(services map[string]string, limits Limits) *Broker {
 	return &Broker{
-		limits:   limits,
-		ingress:  newBucket(limits.Ingress, limits.Burst),
-		fanout:   newBucket(limits.Fanout, limits.Burst),
-		services: maps.Clone(services),
-		latest:   make(map[string]*publication),
-		watchers: make(map[string]map[chan *publication]struct{}),
+		limits:    limits,
+		ingress:   newBucket(limits.Ingress, limits.Burst),
+		fanout:    newBucket(limits.Fanout, limits.Burst),
+		services:  maps.Clone(services),
+		lifecycle: make(chan struct{}, 128),
+		latest:    make(map[string]*publication),
+		watchers:  make(map[string]map[chan *publication]struct{}),
 	}
 }
 
@@ -55,9 +59,19 @@ func (s *Broker) Handle(ctx context.Context, msg transport.Message, send func(tr
 		msg.Kind = frame.KindHandle
 		reply, err := transport.Exchange(ctx, socket, msg)
 		if err != nil {
+			var socketError *net.OpError
+			if errors.As(err, &socketError) && socketError.Op == "dial" && transport.ErrorCode(err) == frame.ErrorCodeUnavailable {
+				return &transport.ReplyError{Code: frame.ErrorCodeUnavailable, Message: "configured service is offline"}
+			}
 			return err
 		}
 		return send(reply)
+	case frame.KindWatchBroker:
+		if msg.Service != "" || msg.Operation != "" || msg.Topic != "" || len(msg.Payload) != 0 ||
+			msg.Error != "" || msg.ErrorCode != frame.ErrorCodeNone || msg.Peer != "" {
+			return &transport.ReplyError{Code: frame.ErrorCodeInvalidArgument, Message: "broker watch takes no arguments"}
+		}
+		return s.watchBroker(ctx, send)
 	case frame.KindPublish:
 		if err := s.publish(msg); err != nil {
 			return err
