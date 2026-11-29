@@ -55,6 +55,39 @@ The broker retains up to 128 topics and accepts publications up to 64 KiB each.
 Values reset on daemon restart. Place sockets in a directory accessible only to
 the local services and users that should be able to call or publish.
 
+### Motion and Wi-Fi examples
+
+Start `connectd` with the Wi-Fi route configured:
+
+```sh
+make build
+./bin/connectd --service wifi=/tmp/amarconnect-wifi.sock
+```
+
+Run the motion publisher and watcher in separate terminals:
+
+```sh
+go run ./example/motion publish
+go run ./example/motion watch
+```
+
+The publisher simulates a stationary accelerometer at 5 Hz, with about
+9.81 m/s² on the vertical axis and random noise on all three axes. Each JSON
+sample has a timestamp so consumers can check its age.
+
+Run `go run ./example/wifi serve` in another terminal. Then send a command and
+query the provider's current state through `connectd`:
+
+```sh
+go run ./example/wifi enable
+go run ./example/wifi status
+go run ./example/wifi disable
+```
+
+The Wi-Fi provider starts disabled and stores simulated state in memory. Each
+command replies with the resulting state. The status query works even when the
+state has not changed since the last command.
+
 ## Development
 
 ```sh
