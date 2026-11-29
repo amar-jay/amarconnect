@@ -14,10 +14,11 @@ type Config struct {
 }
 
 type Peer struct {
-	Address     string   `toml:"address"`
-	Identity    string   `toml:"identity"`
-	AllowCalls  []string `toml:"allow_calls"`
-	AllowTopics []string `toml:"allow_topics"`
+	MaxConnections int      `toml:"max_connections"`
+	Address        string   `toml:"address"`
+	Identity       string   `toml:"identity"`
+	AllowCalls     []string `toml:"allow_calls"`
+	AllowTopics    []string `toml:"allow_topics"`
 }
 
 func (config Config) validate() error {

@@ -24,7 +24,7 @@ func run(ctx context.Context, cfg config, configDir string) error {
 		config := cfg.Network
 		endpoints := make(map[string]tcptls.PeerEndpoint, len(config.Peers))
 		for name, peer := range config.Peers {
-			endpoints[name] = tcptls.PeerEndpoint{Address: peer.Address, Identity: peer.Identity}
+			endpoints[name] = tcptls.PeerEndpoint{Address: peer.Address, Identity: peer.Identity, MaxConnections: peer.MaxConnections}
 		}
 		network, err := tcptls.NewPeerRPC(config.Listen, config.Certificate, config.PrivateKey, config.CA, configDir, endpoints)
 		if err != nil {

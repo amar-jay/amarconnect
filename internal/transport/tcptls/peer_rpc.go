@@ -40,6 +40,7 @@ const (
 // PeerEndpoint describes an mTLS peer's address and certificate identity.
 type PeerEndpoint struct {
 	Address, Identity string
+	MaxConnections    int
 }
 
 // PeerRPC carries unary peer requests over pooled TCP/TLS connections.
@@ -57,6 +58,9 @@ func NewPeerRPC(listen, certificate, privateKey, ca, dir string, endpoints map[s
 			return nil, fmt.Errorf("peer %q requires a unique lowercase DNS identity", name)
 		}
 		identities[peer.Identity] = true
+		if peer.MaxConnections < 0 || peer.MaxConnections > connectionLimit {
+			return nil, fmt.Errorf("peer %q: max_connections must be between 0 and %d", name, connectionLimit)
+		}
 		if peer.Address != "" {
 			host, port, err := net.SplitHostPort(peer.Address)
 			if err != nil || host == "" || port == "" {

@@ -11,8 +11,9 @@ import (
 )
 
 const (
-	perPeerLimit = 4
-	poolIdle     = 15 * time.Second
+	defaultPerPeerLimit = 4
+	perPeerWaitLimit    = 16
+	poolIdle            = 15 * time.Second
 )
 
 type idleConn struct {
@@ -22,10 +23,12 @@ type idleConn struct {
 }
 
 type pool struct {
-	mu     sync.Mutex
-	inUse  chan struct{}
-	idle   []*idleConn
-	closed bool
+	mu      sync.Mutex
+	inUse   chan struct{}
+	waiting chan struct{}
+	done    chan struct{}
+	idle    []*idleConn
+	closed  bool
 }
 
 type connectionPool struct {
@@ -35,21 +38,56 @@ type connectionPool struct {
 
 func newConnectionPool(peers map[string]PeerEndpoint) *connectionPool {
 	cp := &connectionPool{pools: make(map[string]*pool), outbound: make(chan struct{}, connectionLimit)}
-	for name := range peers {
-		cp.pools[name] = &pool{inUse: make(chan struct{}, perPeerLimit)}
+	for name, peer := range peers {
+		limit := peer.MaxConnections
+		if limit == 0 {
+			limit = defaultPerPeerLimit
+		}
+		cp.pools[name] = &pool{
+			inUse:   make(chan struct{}, limit),
+			waiting: make(chan struct{}, perPeerWaitLimit),
+			done:    make(chan struct{}),
+		}
 	}
 	return cp
 }
 
-func (g *connectionPool) acquire(ctx context.Context, name string, dial func(context.Context) (net.Conn, error)) (net.Conn, *pool, error) {
-	p := g.pools[name]
+func (p *pool) reserve(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
-		return nil, nil, err
+		return err
 	}
 	select {
+	case <-p.done:
+		return &transport.ReplyError{Code: frame.ErrorCodeUnavailable, Message: "peer pool is closed"}
 	case p.inUse <- struct{}{}:
+		return nil
+	default:
+	}
+
+	select {
+	case p.waiting <- struct{}{}:
+		defer func() { <-p.waiting }()
+	default:
+		return &transport.ReplyError{Code: frame.ErrorCodeResourceExhausted, Message: "peer request queue is full"}
+	}
+	select {
 	case <-ctx.Done():
-		return nil, nil, ctx.Err()
+		return ctx.Err()
+	case <-p.done:
+		return &transport.ReplyError{Code: frame.ErrorCodeUnavailable, Message: "peer pool is closed"}
+	case p.inUse <- struct{}{}:
+		return nil
+	}
+}
+
+func (g *connectionPool) acquire(ctx context.Context, name string, dial func(context.Context) (net.Conn, error)) (net.Conn, *pool, error) {
+	p := g.pools[name]
+	if err := p.reserve(ctx); err != nil {
+		return nil, nil, err
+	}
+	if err := ctx.Err(); err != nil {
+		<-p.inUse
+		return nil, nil, err
 	}
 	p.mu.Lock()
 	for len(p.idle) > 0 {
@@ -119,7 +157,12 @@ func (g *connectionPool) closeConnection(conn net.Conn) {
 func (g *connectionPool) close() {
 	for _, p := range g.pools {
 		p.mu.Lock()
+		if p.closed {
+			p.mu.Unlock()
+			continue
+		}
 		p.closed = true
+		close(p.done)
 		for _, entry := range p.idle {
 			entry.timer.Stop()
 			g.closeConnection(entry.conn)

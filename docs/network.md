@@ -71,8 +71,11 @@ service/operation pairs and topic names before checking its local routes or
 cache. Only include read-only operations in `allow_calls`. Inbound forwarding,
 publishing, and subscriptions are rejected.
 
-The originating broker pools up to four TLS connections per peer, with one
-request in flight per connection. Each request is independently authorized.
+The originating broker pools four TLS connections per peer by default, with
+one request in flight per connection. Set `max_connections` in that peer's
+TOML table to a value from 1 to 32. Omit it or set it to zero to use the
+default. Up to 16 requests can wait for an outbound slot per peer. Further
+requests receive `ResourceExhausted`. Each request is independently authorized.
 Dialing, handshaking, waiting for a pool slot, and exchanging frames share a
 five-second budget. The receiver bounds each request separately. A dropped
 caller closes its outbound connection, and remote work remains bounded by the
