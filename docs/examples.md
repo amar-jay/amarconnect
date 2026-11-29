@@ -70,7 +70,7 @@ it in the project's `bin/` directory.
 
 The example project defines its accelerometer payload in
 `example/schema/acceleration.fbs`. Motiond sends FlatBuffers payloads and
-prints decoded readings as JSON in watch mode. Hello and Wi-Fi use the generated `TEXT` FlatBuffers type. The combined
+prints decoded readings as JSON in watch mode. Greetings use separate `GREQ` and `GREP` types, Wi-Fi state uses `WIFI`, and the demo topic uses `STAG`. The combined
 status uses the example project's generated `DVST` type. The broker forwards
 payload bytes and their type identifiers.
 
@@ -90,3 +90,6 @@ The client calls hellod through connectd. Hellod calls wifid for current Wi-Fi
 state and fetches the latest FlatBuffers reading published by motiond. The
 result contains both values as JSON. Run `go run ./example/wifid enable` and
 repeat the status call to see the change.
+
+Each daemon keeps its handwritten payload codecs in its own directory.
+Daemons share the generated schema bindings under `example/gen/`.

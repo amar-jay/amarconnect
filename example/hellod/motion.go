@@ -1,32 +1,19 @@
-package telemetry
+package main
 
 import (
 	"amarconnect/example/gen/motion"
 	"fmt"
-	flatbuffers "github.com/google/flatbuffers/go"
 	"time"
 )
 
-const Topic = "motion.acceleration"
-const Type = "ACCL"
+const motionTopic = "motion.acceleration"
 
 type Reading struct {
 	At           time.Time  `json:"at"`
 	Acceleration [3]float64 `json:"acceleration_m_s2"`
 }
 
-func (r Reading) Encode() []byte {
-	b := flatbuffers.NewBuilder(64)
-	motion.AccelerationStart(b)
-	motion.AccelerationAddAtUnixNanos(b, r.At.UnixNano())
-	motion.AccelerationAddXMetersPerSecondSquared(b, r.Acceleration[0])
-	motion.AccelerationAddYMetersPerSecondSquared(b, r.Acceleration[1])
-	motion.AccelerationAddZMetersPerSecondSquared(b, r.Acceleration[2])
-	b.FinishWithFileIdentifier(motion.AccelerationEnd(b), []byte(Type))
-	return b.FinishedBytes()
-}
-
-func Decode(payload []byte) (value Reading, err error) {
+func decodeMotion(payload []byte) (value Reading, err error) {
 	if len(payload) < 8 || !motion.AccelerationBufferHasIdentifier(payload) {
 		return Reading{}, fmt.Errorf("expected an ACCL motion payload")
 	}

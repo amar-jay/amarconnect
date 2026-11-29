@@ -7,11 +7,12 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"strings"
 	"time"
 
 	"amarconnect/api/frame"
+	demotypes "amarconnect/example/gen/demo"
 	"amarconnect/example/gen/device"
-	"amarconnect/example/telemetry"
 	"amarconnect/internal/cliapp"
 	"amarconnect/internal/transport"
 	flatbuffers "github.com/google/flatbuffers/go"
@@ -24,7 +25,7 @@ func main() {
 		Commands: []*cli.Command{
 			{Name: "serve", Flags: []cli.Flag{&cli.StringFlag{Name: "socket", Value: "/tmp/amarconnect-hellod.sock"}, &cli.StringFlag{Name: "broker", Value: "/tmp/connectd.sock", Usage: "connectd socket for downstream calls"}}, Action: serve},
 			{Name: "status", Usage: "Read Wi-Fi and motion state through hellod", Flags: []cli.Flag{&cli.StringFlag{Name: "socket", Value: "/tmp/connectd.sock"}}, Action: status},
-			{Name: "demo", Flags: []cli.Flag{&cli.StringFlag{Name: "socket", Value: "/tmp/connectd.sock"}}, Action: demo},
+			{Name: "demo", Flags: []cli.Flag{&cli.StringFlag{Name: "socket", Value: "/tmp/connectd.sock"}}, Action: runDemo},
 		},
 	}, os.Args))
 }
@@ -41,11 +42,11 @@ func serve(ctx context.Context, cmd *cli.Command) error {
 		}
 		switch req.Operation {
 		case "hello":
-			name, err := transport.DecodeText(req)
+			name, err := DecodeGreetingRequest(req)
 			if err != nil {
 				return err
 			}
-			return send(transport.Text("Hello, " + name + "!"))
+			return send(GreetingReply("Hello, " + name + "!"))
 		case "status":
 			return statusReply(ctx, cmd.String("broker"), send)
 		default:
@@ -59,21 +60,21 @@ func statusReply(ctx context.Context, broker string, send func(transport.Message
 	if err != nil {
 		return fmt.Errorf("Wi-Fi status: %w", err)
 	}
-	latest, err := transport.Exchange(ctx, broker, transport.Message{Kind: frame.KindLatest, Topic: telemetry.Topic})
+	latest, err := transport.Exchange(ctx, broker, transport.Message{Kind: frame.KindLatest, Topic: motionTopic})
 	if err != nil {
 		return fmt.Errorf("latest motion sample: %w", err)
 	}
-	wifiState, err := transport.DecodeText(wifi)
+	wifiState, err := DecodeWifiState(wifi)
 	if err != nil {
 		return err
 	}
-	motion, err := telemetry.Decode(latest.Payload)
+	motion, err := decodeMotion(latest.Payload)
 	if err != nil {
 		return err
 	}
 	b := flatbuffers.NewBuilder(64)
 	device.StatusStart(b)
-	device.StatusAddWifiEnabled(b, wifiState == "enabled")
+	device.StatusAddWifiEnabled(b, wifiState)
 	device.StatusAddMotionAtUnixNanos(b, motion.At.UnixNano())
 	device.StatusAddAccelerationX(b, motion.Acceleration[0])
 	device.StatusAddAccelerationY(b, motion.Acceleration[1])
@@ -90,28 +91,31 @@ func status(ctx context.Context, cmd *cli.Command) error {
 	return printStatus(cmd, reply)
 }
 
-func demo(ctx context.Context, cmd *cli.Command) error {
+func runDemo(ctx context.Context, cmd *cli.Command) error {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	socket := cmd.String("socket")
-	request := transport.Text("robot")
+	request := GreetingRequest("robot")
 	request.Kind, request.Service, request.Operation = frame.KindCall, "hello", "hello"
 	reply, err := transport.Exchange(ctx, socket, request)
 	if err != nil {
 		return err
 	}
-	if err := printText(cmd, "", reply); err != nil {
+	greeting, err := DecodeGreetingReply(reply)
+	if err != nil {
 		return err
 	}
 
+	fmt.Fprintln(cmd.Writer, greeting)
+
 	const topic = "hello.status"
-	publish := func(value string) error {
-		publication := transport.Text(value)
+	publish := func(value demotypes.Stage) error {
+		publication := Stage(value)
 		publication.Kind, publication.Topic = frame.KindPublish, topic
 		_, err := transport.Exchange(ctx, socket, publication)
 		return err
 	}
-	if err := publish("ready"); err != nil {
+	if err := publish(demotypes.StageReady); err != nil {
 		return err
 	}
 	stream, closeConn, err := transport.Open(ctx, socket, transport.Message{Kind: frame.KindSubscribe, Topic: topic})
@@ -123,35 +127,35 @@ func demo(ctx context.Context, cmd *cli.Command) error {
 	if err != nil {
 		return err
 	}
-	if err := printText(cmd, "snapshot: ", snapshot); err != nil {
+	if err := printStage(cmd, "snapshot: ", snapshot); err != nil {
 		return err
 	}
-	if err := publish("working"); err != nil {
+	if err := publish(demotypes.StageWorking); err != nil {
 		return err
 	}
 	update, err := transport.Reply(stream)
 	if err != nil {
 		return err
 	}
-	if err := printText(cmd, "update: ", update); err != nil {
+	if err := printStage(cmd, "update: ", update); err != nil {
 		return err
 	}
 	latest, err := transport.Exchange(ctx, socket, transport.Message{Kind: frame.KindLatest, Topic: topic})
 	if err != nil {
 		return err
 	}
-	if err := printText(cmd, "latest: ", latest); err != nil {
+	if err := printStage(cmd, "latest: ", latest); err != nil {
 		return err
 	}
 	return nil
 }
 
-func printText(cmd *cli.Command, prefix string, msg transport.Message) error {
-	value, err := transport.DecodeText(msg)
+func printStage(cmd *cli.Command, prefix string, msg transport.Message) error {
+	value, err := DecodeStage(msg)
 	if err != nil {
 		return err
 	}
-	_, err = fmt.Fprintln(cmd.Writer, prefix+value)
+	_, err = fmt.Fprintln(cmd.Writer, prefix+strings.ToLower(value.String()))
 	return err
 }
 
@@ -170,9 +174,9 @@ func printStatus(cmd *cli.Command, msg transport.Message) (err error) {
 		state = "enabled"
 	}
 	return json.NewEncoder(cmd.Writer).Encode(struct {
-		WiFi   string            `json:"wifi"`
-		Motion telemetry.Reading `json:"motion"`
-	}{WiFi: state, Motion: telemetry.Reading{
+		WiFi   string  `json:"wifi"`
+		Motion Reading `json:"motion"`
+	}{WiFi: state, Motion: Reading{
 		At:           time.Unix(0, data.MotionAtUnixNanos()).UTC(),
 		Acceleration: [3]float64{data.AccelerationX(), data.AccelerationY(), data.AccelerationZ()},
 	}})

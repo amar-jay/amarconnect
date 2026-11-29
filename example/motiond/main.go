@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"amarconnect/api/frame"
-	"amarconnect/example/telemetry"
 	"amarconnect/internal/cliapp"
 	"amarconnect/internal/transport"
 	"github.com/urfave/cli/v3"
@@ -49,9 +48,9 @@ func publish(ctx context.Context, socket string) error {
 		case at := <-ticker.C:
 			// A stationary sensor with its Z axis up measures gravity plus noise.
 			noise := func() float64 { return rand.NormFloat64() * 0.03 }
-			sample := telemetry.Reading{At: at.UTC(), Acceleration: [3]float64{noise(), noise(), 9.81 + noise()}}
+			sample := Reading{At: at.UTC(), Acceleration: [3]float64{noise(), noise(), 9.81 + noise()}}
 			callCtx, cancel := context.WithTimeout(ctx, time.Second)
-			_, err := transport.Exchange(callCtx, socket, transport.Message{Kind: frame.KindPublish, Topic: telemetry.Topic, Payload: sample.Encode(), PayloadType: telemetry.Type})
+			_, err := transport.Exchange(callCtx, socket, transport.Message{Kind: frame.KindPublish, Topic: motionTopic, Payload: sample.Encode(), PayloadType: motionType})
 			cancel()
 			if err != nil && transport.ErrorCode(err) != frame.ErrorCodeUnavailable && transport.ErrorCode(err) != frame.ErrorCodeDeadlineExceeded && transport.ErrorCode(err) != frame.ErrorCodeRateLimited {
 				return err
@@ -62,7 +61,7 @@ func publish(ctx context.Context, socket string) error {
 
 func watch(ctx context.Context, cmd *cli.Command) error {
 	return transport.RetryUnavailable(ctx, func(progress func()) error {
-		stream, closeConn, err := transport.Open(ctx, cmd.String("socket"), transport.Message{Kind: frame.KindSubscribe, Topic: telemetry.Topic})
+		stream, closeConn, err := transport.Open(ctx, cmd.String("socket"), transport.Message{Kind: frame.KindSubscribe, Topic: motionTopic})
 		if err != nil {
 			return err
 		}
@@ -72,7 +71,7 @@ func watch(ctx context.Context, cmd *cli.Command) error {
 			if err != nil {
 				return err
 			}
-			value, err := telemetry.Decode(sample.Payload)
+			value, err := decodeMotion(sample.Payload)
 			if err != nil {
 				return err
 			}

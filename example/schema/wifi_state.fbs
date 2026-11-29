@@ -1,0 +1,8 @@
+namespace demo;
+
+table WifiState {
+  enabled:bool;
+}
+
+root_type WifiState;
+file_identifier "WIFI";

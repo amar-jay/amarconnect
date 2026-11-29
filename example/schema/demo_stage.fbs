@@ -1,0 +1,9 @@
+namespace demo;
+
+enum Stage : ubyte { Unknown, Ready, Working }
+table DemoStage {
+  stage:Stage;
+}
+
+root_type DemoStage;
+file_identifier "STAG";

@@ -32,7 +32,7 @@ type Message struct {
 
 func validateKind(kind frame.Kind) error {
 	switch kind {
-	case frame.KindHello, frame.KindCall, frame.KindPublish, frame.KindSubscribe,
+	case frame.KindCall, frame.KindPublish, frame.KindSubscribe,
 		frame.KindLatest, frame.KindHandle, frame.KindReply:
 		return nil
 	default:
@@ -44,6 +44,9 @@ func validateKind(kind frame.Kind) error {
 func ValidatePayloadType(payload []byte, declared string) error {
 	if len(payload) == 0 && declared == "" {
 		return nil
+	}
+	if declared == "TEXT" {
+		return &ReplyError{Code: frame.ErrorCodeInvalidArgument, Message: "generic text payloads are unsupported"}
 	}
 	if len(declared) != 4 || len(payload) < 8 || string(payload[4:8]) != declared {
 		return &ReplyError{Code: frame.ErrorCodeInvalidArgument, Message: "payload requires a matching four-byte FlatBuffers type"}

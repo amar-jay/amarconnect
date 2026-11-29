@@ -8,7 +8,6 @@ type Kind byte
 
 const (
 	KindUnknown   Kind = 0
-	KindHello     Kind = 1
 	KindCall      Kind = 2
 	KindPublish   Kind = 3
 	KindSubscribe Kind = 4
@@ -19,7 +18,6 @@ const (
 
 var EnumNamesKind = map[Kind]string{
 	KindUnknown:   "Unknown",
-	KindHello:     "Hello",
 	KindCall:      "Call",
 	KindPublish:   "Publish",
 	KindSubscribe: "Subscribe",
@@ -30,7 +28,6 @@ var EnumNamesKind = map[Kind]string{
 
 var EnumValuesKind = map[string]Kind{
 	"Unknown":   KindUnknown,
-	"Hello":     KindHello,
 	"Call":      KindCall,
 	"Publish":   KindPublish,
 	"Subscribe": KindSubscribe,

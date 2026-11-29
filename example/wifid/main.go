@@ -37,12 +37,9 @@ func (p *provider) Handle(_ context.Context, req transport.Message, send func(tr
 		p.mu.Unlock()
 		return &transport.ReplyError{Code: frame.ErrorCodeUnsupported, Message: "unknown Wi-Fi operation"}
 	}
-	value := "disabled"
-	if p.enabled {
-		value = "enabled"
-	}
+	enabled := p.enabled
 	p.mu.Unlock()
-	return send(transport.Text(value))
+	return send(WifiState(enabled))
 }
 
 func main() {
@@ -80,9 +77,13 @@ func call(ctx context.Context, cmd *cli.Command) error {
 		if err != nil {
 			return err
 		}
-		value, err := transport.DecodeText(reply)
+		enabled, err := DecodeWifiState(reply)
 		if err != nil {
 			return err
+		}
+		value := "disabled"
+		if enabled {
+			value = "enabled"
 		}
 		fmt.Fprintln(cmd.Writer, value)
 		return nil

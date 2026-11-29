@@ -42,19 +42,6 @@ func New(services map[string]string, limits Limits) *Broker {
 
 func (s *Broker) Handle(ctx context.Context, msg transport.Message, send func(transport.Message) error) error {
 	switch msg.Kind {
-	case frame.KindHello:
-		var name string
-		if len(msg.Payload) != 0 {
-			var err error
-			name, err = transport.DecodeText(msg)
-			if err != nil {
-				return err
-			}
-		}
-		if name == "" {
-			name = "world"
-		}
-		return send(transport.Text("Hello, " + name + "!"))
 	case frame.KindCall:
 		if msg.Service == "" || msg.Operation == "" {
 			return &transport.ReplyError{Code: frame.ErrorCodeInvalidArgument, Message: "service and operation are required"}
