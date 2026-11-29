@@ -101,3 +101,12 @@ connection and waits 250 ms before accepting again. Outbound dials return
 `ResourceExhausted` when no slot is available. Unix and TLS listeners also
 wait 250 ms before retrying descriptor exhaustion. These limits count
 connections. Listening sockets and other process descriptors are separate.
+
+The broker shares a 64 MiB budget for inbound wire-frame buffers, including
+replies from provider and peer calls. It reserves bytes before allocating the
+frame body and releases the reservation when the request finishes. If an
+incoming request cannot reserve space, its connection closes. A provider or
+peer reply that cannot reserve space fails the call with `ResourceExhausted`.
+The per-frame limit remains 4 MiB. This budget covers receive buffers.
+Retained publications, decoded values, and encoding buffers use separate
+memory.

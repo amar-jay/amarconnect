@@ -68,7 +68,11 @@ func ValidatePayloadType(payload []byte, declared string) error {
 	return nil
 }
 
-func Read(r io.Reader) (message Message, err error) {
+func Read(r io.Reader) (Message, error) {
+	return readFrame(context.Background(), r)
+}
+
+func readFrame(ctx context.Context, r io.Reader) (message Message, err error) {
 	var header [4]byte
 	if _, err := io.ReadFull(r, header[:]); err != nil {
 		return Message{}, err
@@ -76,6 +80,9 @@ func Read(r io.Reader) (message Message, err error) {
 	size := binary.BigEndian.Uint32(header[:])
 	if size < 8 || size > maxFrame {
 		return Message{}, errors.New("invalid frame size")
+	}
+	if err := reserveFrame(ctx, int64(size)); err != nil {
+		return Message{}, err
 	}
 	data := make([]byte, size)
 	if _, err := io.ReadFull(r, data); err != nil {
@@ -192,7 +199,7 @@ func Exchange(ctx context.Context, socket string, m Message) (Message, error) {
 		return Message{}, err
 	}
 	defer closeConn()
-	reply, err := Reply(conn)
+	reply, err := readReply(ctx, conn)
 	return reply, contextError(ctx, err)
 }
 
@@ -211,15 +218,15 @@ func contextError(ctx context.Context, err error) error {
 }
 
 func Reply(r io.Reader) (Message, error) {
-	msg, err := readReply(r)
+	msg, err := readReply(context.Background(), r)
 	if err != nil {
 		return Message{}, err
 	}
 	return msg, nil
 }
 
-func readReply(r io.Reader) (Message, error) {
-	m, err := Read(r)
+func readReply(ctx context.Context, r io.Reader) (Message, error) {
+	m, err := readFrame(ctx, r)
 	if err != nil {
 		return Message{}, err
 	}
@@ -270,11 +277,13 @@ func ServePeerConn(ctx context.Context, conn net.Conn, idle time.Duration, handl
 		if conn.SetReadDeadline(time.Now().Add(frameTimeout)) != nil {
 			return
 		}
-		msg, err := Read(reader)
+		frameCtx, releaseFrames := beginFrameScope(ctx)
+		msg, err := readFrame(frameCtx, reader)
 		if err != nil || msg.budgetMillis == 0 {
+			releaseFrames()
 			return
 		}
-		requestCtx, cancel := context.WithTimeout(ctx, min(frameTimeout, time.Duration(msg.budgetMillis)*time.Millisecond))
+		requestCtx, cancel := context.WithTimeout(frameCtx, min(frameTimeout, time.Duration(msg.budgetMillis)*time.Millisecond))
 		sent := false
 		var writeErr error
 		send := func(reply Message) error {
@@ -298,6 +307,7 @@ func ServePeerConn(ctx context.Context, conn net.Conn, idle time.Duration, handl
 		}
 		expired := requestCtx.Err() != nil
 		cancel()
+		releaseFrames()
 		if !sent || writeErr != nil || err != nil || expired {
 			return
 		}
@@ -316,7 +326,9 @@ func serveConn(ctx context.Context, conn net.Conn, handle func(context.Context, 
 		readDeadline = deadline
 	}
 	conn.SetReadDeadline(readDeadline)
-	msg, err := Read(conn)
+	ctx, releaseFrames := beginFrameScope(ctx)
+	defer releaseFrames()
+	msg, err := readFrame(ctx, conn)
 	if err != nil {
 		return
 	}
@@ -377,6 +389,6 @@ func ExchangePeer(ctx context.Context, conn net.Conn, msg Message) (Message, boo
 	if err := Write(conn, msg); err != nil {
 		return Message{}, false, contextError(ctx, err)
 	}
-	reply, err := readReply(conn)
+	reply, err := readReply(ctx, conn)
 	return reply, reply.reusableConnection, contextError(ctx, err)
 }
