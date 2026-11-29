@@ -109,6 +109,286 @@ func (x *HelloResponse) GetMessage() string {
 	return ""
 }
 
+type CallRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Service       string                 `protobuf:"bytes,1,opt,name=service,proto3" json:"service,omitempty"`
+	Request       *ServiceRequest        `protobuf:"bytes,2,opt,name=request,proto3" json:"request,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CallRequest) Reset() {
+	*x = CallRequest{}
+	mi := &file_api_connect_v1_connect_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CallRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CallRequest) ProtoMessage() {}
+
+func (x *CallRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_api_connect_v1_connect_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CallRequest.ProtoReflect.Descriptor instead.
+func (*CallRequest) Descriptor() ([]byte, []int) {
+	return file_api_connect_v1_connect_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *CallRequest) GetService() string {
+	if x != nil {
+		return x.Service
+	}
+	return ""
+}
+
+func (x *CallRequest) GetRequest() *ServiceRequest {
+	if x != nil {
+		return x.Request
+	}
+	return nil
+}
+
+type ServiceRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Operation     string                 `protobuf:"bytes,1,opt,name=operation,proto3" json:"operation,omitempty"`
+	Payload       []byte                 `protobuf:"bytes,2,opt,name=payload,proto3" json:"payload,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ServiceRequest) Reset() {
+	*x = ServiceRequest{}
+	mi := &file_api_connect_v1_connect_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ServiceRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ServiceRequest) ProtoMessage() {}
+
+func (x *ServiceRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_api_connect_v1_connect_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ServiceRequest.ProtoReflect.Descriptor instead.
+func (*ServiceRequest) Descriptor() ([]byte, []int) {
+	return file_api_connect_v1_connect_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *ServiceRequest) GetOperation() string {
+	if x != nil {
+		return x.Operation
+	}
+	return ""
+}
+
+func (x *ServiceRequest) GetPayload() []byte {
+	if x != nil {
+		return x.Payload
+	}
+	return nil
+}
+
+type ServiceReply struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Payload       []byte                 `protobuf:"bytes,1,opt,name=payload,proto3" json:"payload,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ServiceReply) Reset() {
+	*x = ServiceReply{}
+	mi := &file_api_connect_v1_connect_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ServiceReply) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ServiceReply) ProtoMessage() {}
+
+func (x *ServiceReply) ProtoReflect() protoreflect.Message {
+	mi := &file_api_connect_v1_connect_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ServiceReply.ProtoReflect.Descriptor instead.
+func (*ServiceReply) Descriptor() ([]byte, []int) {
+	return file_api_connect_v1_connect_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *ServiceReply) GetPayload() []byte {
+	if x != nil {
+		return x.Payload
+	}
+	return nil
+}
+
+type Topic struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Topic) Reset() {
+	*x = Topic{}
+	mi := &file_api_connect_v1_connect_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Topic) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Topic) ProtoMessage() {}
+
+func (x *Topic) ProtoReflect() protoreflect.Message {
+	mi := &file_api_connect_v1_connect_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Topic.ProtoReflect.Descriptor instead.
+func (*Topic) Descriptor() ([]byte, []int) {
+	return file_api_connect_v1_connect_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *Topic) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+type Publication struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Topic         string                 `protobuf:"bytes,1,opt,name=topic,proto3" json:"topic,omitempty"`
+	Payload       []byte                 `protobuf:"bytes,2,opt,name=payload,proto3" json:"payload,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Publication) Reset() {
+	*x = Publication{}
+	mi := &file_api_connect_v1_connect_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Publication) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Publication) ProtoMessage() {}
+
+func (x *Publication) ProtoReflect() protoreflect.Message {
+	mi := &file_api_connect_v1_connect_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Publication.ProtoReflect.Descriptor instead.
+func (*Publication) Descriptor() ([]byte, []int) {
+	return file_api_connect_v1_connect_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *Publication) GetTopic() string {
+	if x != nil {
+		return x.Topic
+	}
+	return ""
+}
+
+func (x *Publication) GetPayload() []byte {
+	if x != nil {
+		return x.Payload
+	}
+	return nil
+}
+
+type PublishReply struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PublishReply) Reset() {
+	*x = PublishReply{}
+	mi := &file_api_connect_v1_connect_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PublishReply) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PublishReply) ProtoMessage() {}
+
+func (x *PublishReply) ProtoReflect() protoreflect.Message {
+	mi := &file_api_connect_v1_connect_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PublishReply.ProtoReflect.Descriptor instead.
+func (*PublishReply) Descriptor() ([]byte, []int) {
+	return file_api_connect_v1_connect_proto_rawDescGZIP(), []int{7}
+}
+
 var File_api_connect_v1_connect_proto protoreflect.FileDescriptor
 
 const file_api_connect_v1_connect_proto_rawDesc = "" +
@@ -118,9 +398,29 @@ const file_api_connect_v1_connect_proto_rawDesc = "" +
 	"\fHelloRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\")\n" +
 	"\rHelloResponse\x12\x18\n" +
-	"\amessage\x18\x01 \x01(\tR\amessage2N\n" +
-	"\x0eConnectService\x12<\n" +
-	"\x05Hello\x12\x18.connect.v1.HelloRequest\x1a\x19.connect.v1.HelloResponseB&Z$amarconnect/api/connect/v1;connectv1b\x06proto3"
+	"\amessage\x18\x01 \x01(\tR\amessage\"]\n" +
+	"\vCallRequest\x12\x18\n" +
+	"\aservice\x18\x01 \x01(\tR\aservice\x124\n" +
+	"\arequest\x18\x02 \x01(\v2\x1a.connect.v1.ServiceRequestR\arequest\"H\n" +
+	"\x0eServiceRequest\x12\x1c\n" +
+	"\toperation\x18\x01 \x01(\tR\toperation\x12\x18\n" +
+	"\apayload\x18\x02 \x01(\fR\apayload\"(\n" +
+	"\fServiceReply\x12\x18\n" +
+	"\apayload\x18\x01 \x01(\fR\apayload\"\x1b\n" +
+	"\x05Topic\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\"=\n" +
+	"\vPublication\x12\x14\n" +
+	"\x05topic\x18\x01 \x01(\tR\x05topic\x12\x18\n" +
+	"\apayload\x18\x02 \x01(\fR\apayload\"\x0e\n" +
+	"\fPublishReply2\xbb\x02\n" +
+	"\x0eConnectService\x129\n" +
+	"\x04Call\x12\x17.connect.v1.CallRequest\x1a\x18.connect.v1.ServiceReply\x12<\n" +
+	"\aPublish\x12\x17.connect.v1.Publication\x1a\x18.connect.v1.PublishReply\x129\n" +
+	"\tSubscribe\x12\x11.connect.v1.Topic\x1a\x17.connect.v1.Publication0\x01\x127\n" +
+	"\tGetLatest\x12\x11.connect.v1.Topic\x1a\x17.connect.v1.Publication\x12<\n" +
+	"\x05Hello\x12\x18.connect.v1.HelloRequest\x1a\x19.connect.v1.HelloResponse2N\n" +
+	"\fLocalService\x12>\n" +
+	"\x06Handle\x12\x1a.connect.v1.ServiceRequest\x1a\x18.connect.v1.ServiceReplyB&Z$amarconnect/api/connect/v1;connectv1b\x06proto3"
 
 var (
 	file_api_connect_v1_connect_proto_rawDescOnce sync.Once
@@ -134,19 +434,36 @@ func file_api_connect_v1_connect_proto_rawDescGZIP() []byte {
 	return file_api_connect_v1_connect_proto_rawDescData
 }
 
-var file_api_connect_v1_connect_proto_msgTypes = make([]protoimpl.MessageInfo, 2)
+var file_api_connect_v1_connect_proto_msgTypes = make([]protoimpl.MessageInfo, 8)
 var file_api_connect_v1_connect_proto_goTypes = []any{
-	(*HelloRequest)(nil),  // 0: connect.v1.HelloRequest
-	(*HelloResponse)(nil), // 1: connect.v1.HelloResponse
+	(*HelloRequest)(nil),   // 0: connect.v1.HelloRequest
+	(*HelloResponse)(nil),  // 1: connect.v1.HelloResponse
+	(*CallRequest)(nil),    // 2: connect.v1.CallRequest
+	(*ServiceRequest)(nil), // 3: connect.v1.ServiceRequest
+	(*ServiceReply)(nil),   // 4: connect.v1.ServiceReply
+	(*Topic)(nil),          // 5: connect.v1.Topic
+	(*Publication)(nil),    // 6: connect.v1.Publication
+	(*PublishReply)(nil),   // 7: connect.v1.PublishReply
 }
 var file_api_connect_v1_connect_proto_depIdxs = []int32{
-	0, // 0: connect.v1.ConnectService.Hello:input_type -> connect.v1.HelloRequest
-	1, // 1: connect.v1.ConnectService.Hello:output_type -> connect.v1.HelloResponse
-	1, // [1:2] is the sub-list for method output_type
-	0, // [0:1] is the sub-list for method input_type
-	0, // [0:0] is the sub-list for extension type_name
-	0, // [0:0] is the sub-list for extension extendee
-	0, // [0:0] is the sub-list for field type_name
+	3, // 0: connect.v1.CallRequest.request:type_name -> connect.v1.ServiceRequest
+	2, // 1: connect.v1.ConnectService.Call:input_type -> connect.v1.CallRequest
+	6, // 2: connect.v1.ConnectService.Publish:input_type -> connect.v1.Publication
+	5, // 3: connect.v1.ConnectService.Subscribe:input_type -> connect.v1.Topic
+	5, // 4: connect.v1.ConnectService.GetLatest:input_type -> connect.v1.Topic
+	0, // 5: connect.v1.ConnectService.Hello:input_type -> connect.v1.HelloRequest
+	3, // 6: connect.v1.LocalService.Handle:input_type -> connect.v1.ServiceRequest
+	4, // 7: connect.v1.ConnectService.Call:output_type -> connect.v1.ServiceReply
+	7, // 8: connect.v1.ConnectService.Publish:output_type -> connect.v1.PublishReply
+	6, // 9: connect.v1.ConnectService.Subscribe:output_type -> connect.v1.Publication
+	6, // 10: connect.v1.ConnectService.GetLatest:output_type -> connect.v1.Publication
+	1, // 11: connect.v1.ConnectService.Hello:output_type -> connect.v1.HelloResponse
+	4, // 12: connect.v1.LocalService.Handle:output_type -> connect.v1.ServiceReply
+	7, // [7:13] is the sub-list for method output_type
+	1, // [1:7] is the sub-list for method input_type
+	1, // [1:1] is the sub-list for extension type_name
+	1, // [1:1] is the sub-list for extension extendee
+	0, // [0:1] is the sub-list for field type_name
 }
 
 func init() { file_api_connect_v1_connect_proto_init() }
@@ -160,9 +477,9 @@ func file_api_connect_v1_connect_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_api_connect_v1_connect_proto_rawDesc), len(file_api_connect_v1_connect_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   2,
+			NumMessages:   8,
 			NumExtensions: 0,
-			NumServices:   1,
+			NumServices:   2,
 		},
 		GoTypes:           file_api_connect_v1_connect_proto_goTypes,
 		DependencyIndexes: file_api_connect_v1_connect_proto_depIdxs,

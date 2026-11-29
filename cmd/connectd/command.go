@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"fmt"
+	"path/filepath"
+	"strings"
 
 	"github.com/urfave/cli/v3"
 )
@@ -12,6 +14,7 @@ func newCommand() *cli.Command {
 		Name:  "connectd",
 		Usage: "Run the connectd gRPC server over a Unix socket",
 		Flags: []cli.Flag{
+			&cli.StringSliceFlag{Name: "service", Usage: "Local service route NAME=/absolute/socket (repeatable)"},
 			&cli.StringFlag{
 				Name:  "socket",
 				Value: "/tmp/connectd.sock",
@@ -25,7 +28,18 @@ func newCommand() *cli.Command {
 			if cmd.String("socket") == "" {
 				return fmt.Errorf("--socket must not be empty")
 			}
-			return run(ctx, cmd.String("socket"))
+			routes := make(map[string]string)
+			for _, route := range cmd.StringSlice("service") {
+				name, path, ok := strings.Cut(route, "=")
+				if !ok || name == "" || !filepath.IsAbs(path) {
+					return fmt.Errorf("invalid --service %q, expected NAME=/absolute/socket", route)
+				}
+				if _, exists := routes[name]; exists {
+					return fmt.Errorf("duplicate service %q", name)
+				}
+				routes[name] = path
+			}
+			return run(ctx, cmd.String("socket"), routes)
 		},
 	}
 }

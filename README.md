@@ -17,7 +17,7 @@ and catch up after a missed update, even if nothing changes again; and commands
 need replies describing their outcomes, with a missing reply leaving the outcome
 unknown rather than proving failure. High-throughput payloads such as video are
 outside the current scope. This is the intended architecture; the current
-implementation is a minimal local gRPC `Hello` service.
+implementation supports local request/reply and pub/sub over gRPC.
 
 Possible future directions include Tailscale/tailcat for IoT-style device
 connectivity and QUIC for high-throughput data such as video. These are hypotheses
@@ -26,9 +26,34 @@ that exploration include the IETF [Media over QUIC (MoQ) work](https://datatrack
 and [RTP over QUIC (RoQ) draft](https://datatracker.ietf.org/doc/draft-ietf-avtcore-rtp-over-quic/).
 High-throughput transport remains out of scope for the current implementation.
 
-The next communication scope is local request/reply and publish/subscribe through
+The current communication scope is local request/reply and publish/subscribe through
 `connectd`. See [ZeroMQ Guide reading notes](docs/zguide.md) for the pattern
 tradeoffs and proposed semantics; no ZeroMQ dependency is used.
+
+## Local messaging demo
+
+Run these in separate terminals from the repository root:
+
+```sh
+go run ./example/hello serve
+make build && ./bin/connectd --service hello=/tmp/amarconnect-hello.sock
+go run ./example/hello demo
+```
+
+The demo prints a forwarded greeting, an initial topic snapshot, a live update,
+and the current value from a separate query. Each `--service NAME=/absolute/socket`
+maps a name to a local provider implementing `LocalService.Handle`. The provider
+defines the operation and payload format. Calls have a five-second forwarding
+limit, or a shorter caller deadline. A missing command reply leaves the outcome
+unknown.
+
+`Publish` stores the latest value in memory and offers it to subscribers.
+`Subscribe` starts with the current value if present, then streams updates.
+Each subscriber has one pending slot, so a newer update can replace a queued
+one. `GetLatest` retrieves the current value without waiting for another update.
+The broker retains up to 128 topics and accepts publications up to 64 KiB each.
+Values reset on daemon restart. Place sockets in a directory accessible only to
+the local services and users that should be able to call or publish.
 
 ## Development
 
@@ -47,7 +72,8 @@ All executables use `github.com/urfave/cli/v3`. Follow this layout for new comma
 ```text
 cmd/<name>/main.go             Process entry point; calls cliapp.Run
 cmd/<name>/command.go          CLI flags and actions
-cmd/<name>/server.go           Server implementation, where needed
+cmd/<name>/server.go           Daemon setup, where needed
+internal/messaging/             Request routing and topic subscriptions
 internal/cliapp/               Shared signals, error reporting, and exit codes
 ```
 

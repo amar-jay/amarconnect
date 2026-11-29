@@ -8,15 +8,17 @@ import (
 	"time"
 
 	connectv1 "amarconnect/api/connect/v1"
+	"amarconnect/internal/messaging"
 
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials/insecure"
 )
 
 type connectServer struct {
-	connectv1.UnimplementedConnectServiceServer
+	*messaging.Broker
 }
 
-func (connectServer) Hello(_ context.Context, req *connectv1.HelloRequest) (*connectv1.HelloResponse, error) {
+func (*connectServer) Hello(_ context.Context, req *connectv1.HelloRequest) (*connectv1.HelloResponse, error) {
 	name := req.GetName()
 	if name == "" {
 		name = "world"
@@ -24,7 +26,7 @@ func (connectServer) Hello(_ context.Context, req *connectv1.HelloRequest) (*con
 	return &connectv1.HelloResponse{Message: "Hello, " + name + "!"}, nil
 }
 
-func run(ctx context.Context, path string) error {
+func run(ctx context.Context, path string, routes map[string]string) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
@@ -35,7 +37,16 @@ func run(ctx context.Context, path string) error {
 	defer listener.Close() // Also removes the socket created by ListenUnix.
 
 	server := grpc.NewServer()
-	connectv1.RegisterConnectServiceServer(server, connectServer{})
+	services := make(map[string]connectv1.LocalServiceClient, len(routes))
+	for name, path := range routes {
+		conn, err := grpc.NewClient("unix://"+path, grpc.WithTransportCredentials(insecure.NewCredentials()), grpc.WithDisableRetry())
+		if err != nil {
+			return fmt.Errorf("configure service %s: %w", name, err)
+		}
+		defer conn.Close()
+		services[name] = connectv1.NewLocalServiceClient(conn)
+	}
+	connectv1.RegisterConnectServiceServer(server, &connectServer{Broker: messaging.New(services)})
 	defer server.Stop()
 
 	stopped := make(chan struct{})

@@ -1,9 +1,8 @@
 # Local messaging: notes from the ZeroMQ Guide
 
 These notes use the Guide as a design reference for Amarconnect. We use Go,
-gRPC, and Unix sockets; no ZeroMQ library or wire protocol is planned. The
-current code only implements Hello. Everything below is guidance for incremental
-work on local request/reply and publish/subscribe, not an implemented contract.
+gRPC, and Unix sockets; no ZeroMQ library or wire protocol is planned. See the [README](../README.md#local-messaging-demo) for the implemented RPCs and
+example. These notes describe their design rationale and possible extensions.
 
 ## What the Guide contributes
 
@@ -40,7 +39,7 @@ automatically provides the Guide's semantics. Services connect to the local
 `connectd` to a service, with replies returning to the caller. Publications flow
 from a service through `connectd` to interested subscribers. The service owns
 its hardware behavior and authoritative state; `connectd` routes communication.
-The registration and routing protocol still needs to be designed.
+The current implementation configures named Unix socket routes at startup.
 
 | Information | Pattern | Example | If something is missed |
 | --- | --- | --- | --- |
@@ -52,9 +51,8 @@ The registration and routing protocol still needs to be designed.
 ## Request/reply
 
 Use unary gRPC calls as the starting point. A request must identify its target
-service and operation; a reply must correspond to that request. How services
-register and receive forwarded calls is still open. Avoid choosing a generic
-message envelope before the first concrete routing requirement.
+service and operation; a reply must correspond to that request. Providers receive forwarded calls through `LocalService.Handle` and define their
+own operation and payload formats.
 
 Give requests deadlines and propagate cancellation. A successful transport
 exchange is not enough to describe a command's result: distinguish acceptance

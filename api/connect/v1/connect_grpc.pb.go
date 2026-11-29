@@ -19,13 +19,21 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	ConnectService_Hello_FullMethodName = "/connect.v1.ConnectService/Hello"
+	ConnectService_Call_FullMethodName      = "/connect.v1.ConnectService/Call"
+	ConnectService_Publish_FullMethodName   = "/connect.v1.ConnectService/Publish"
+	ConnectService_Subscribe_FullMethodName = "/connect.v1.ConnectService/Subscribe"
+	ConnectService_GetLatest_FullMethodName = "/connect.v1.ConnectService/GetLatest"
+	ConnectService_Hello_FullMethodName     = "/connect.v1.ConnectService/Hello"
 )
 
 // ConnectServiceClient is the client API for ConnectService service.
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 type ConnectServiceClient interface {
+	Call(ctx context.Context, in *CallRequest, opts ...grpc.CallOption) (*ServiceReply, error)
+	Publish(ctx context.Context, in *Publication, opts ...grpc.CallOption) (*PublishReply, error)
+	Subscribe(ctx context.Context, in *Topic, opts ...grpc.CallOption) (grpc.ServerStreamingClient[Publication], error)
+	GetLatest(ctx context.Context, in *Topic, opts ...grpc.CallOption) (*Publication, error)
 	Hello(ctx context.Context, in *HelloRequest, opts ...grpc.CallOption) (*HelloResponse, error)
 }
 
@@ -35,6 +43,55 @@ type connectServiceClient struct {
 
 func NewConnectServiceClient(cc grpc.ClientConnInterface) ConnectServiceClient {
 	return &connectServiceClient{cc}
+}
+
+func (c *connectServiceClient) Call(ctx context.Context, in *CallRequest, opts ...grpc.CallOption) (*ServiceReply, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ServiceReply)
+	err := c.cc.Invoke(ctx, ConnectService_Call_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *connectServiceClient) Publish(ctx context.Context, in *Publication, opts ...grpc.CallOption) (*PublishReply, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(PublishReply)
+	err := c.cc.Invoke(ctx, ConnectService_Publish_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *connectServiceClient) Subscribe(ctx context.Context, in *Topic, opts ...grpc.CallOption) (grpc.ServerStreamingClient[Publication], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &ConnectService_ServiceDesc.Streams[0], ConnectService_Subscribe_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[Topic, Publication]{ClientStream: stream}
+	if err := x.ClientStream.SendMsg(in); err != nil {
+		return nil, err
+	}
+	if err := x.ClientStream.CloseSend(); err != nil {
+		return nil, err
+	}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type ConnectService_SubscribeClient = grpc.ServerStreamingClient[Publication]
+
+func (c *connectServiceClient) GetLatest(ctx context.Context, in *Topic, opts ...grpc.CallOption) (*Publication, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(Publication)
+	err := c.cc.Invoke(ctx, ConnectService_GetLatest_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 func (c *connectServiceClient) Hello(ctx context.Context, in *HelloRequest, opts ...grpc.CallOption) (*HelloResponse, error) {
@@ -51,6 +108,10 @@ func (c *connectServiceClient) Hello(ctx context.Context, in *HelloRequest, opts
 // All implementations must embed UnimplementedConnectServiceServer
 // for forward compatibility.
 type ConnectServiceServer interface {
+	Call(context.Context, *CallRequest) (*ServiceReply, error)
+	Publish(context.Context, *Publication) (*PublishReply, error)
+	Subscribe(*Topic, grpc.ServerStreamingServer[Publication]) error
+	GetLatest(context.Context, *Topic) (*Publication, error)
 	Hello(context.Context, *HelloRequest) (*HelloResponse, error)
 	mustEmbedUnimplementedConnectServiceServer()
 }
@@ -62,6 +123,18 @@ type ConnectServiceServer interface {
 // pointer dereference when methods are called.
 type UnimplementedConnectServiceServer struct{}
 
+func (UnimplementedConnectServiceServer) Call(context.Context, *CallRequest) (*ServiceReply, error) {
+	return nil, status.Error(codes.Unimplemented, "method Call not implemented")
+}
+func (UnimplementedConnectServiceServer) Publish(context.Context, *Publication) (*PublishReply, error) {
+	return nil, status.Error(codes.Unimplemented, "method Publish not implemented")
+}
+func (UnimplementedConnectServiceServer) Subscribe(*Topic, grpc.ServerStreamingServer[Publication]) error {
+	return status.Error(codes.Unimplemented, "method Subscribe not implemented")
+}
+func (UnimplementedConnectServiceServer) GetLatest(context.Context, *Topic) (*Publication, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetLatest not implemented")
+}
 func (UnimplementedConnectServiceServer) Hello(context.Context, *HelloRequest) (*HelloResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method Hello not implemented")
 }
@@ -84,6 +157,71 @@ func RegisterConnectServiceServer(s grpc.ServiceRegistrar, srv ConnectServiceSer
 		t.testEmbeddedByValue()
 	}
 	s.RegisterService(&ConnectService_ServiceDesc, srv)
+}
+
+func _ConnectService_Call_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CallRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ConnectServiceServer).Call(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ConnectService_Call_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ConnectServiceServer).Call(ctx, req.(*CallRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ConnectService_Publish_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(Publication)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ConnectServiceServer).Publish(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ConnectService_Publish_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ConnectServiceServer).Publish(ctx, req.(*Publication))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ConnectService_Subscribe_Handler(srv interface{}, stream grpc.ServerStream) error {
+	m := new(Topic)
+	if err := stream.RecvMsg(m); err != nil {
+		return err
+	}
+	return srv.(ConnectServiceServer).Subscribe(m, &grpc.GenericServerStream[Topic, Publication]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type ConnectService_SubscribeServer = grpc.ServerStreamingServer[Publication]
+
+func _ConnectService_GetLatest_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(Topic)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ConnectServiceServer).GetLatest(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ConnectService_GetLatest_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ConnectServiceServer).GetLatest(ctx, req.(*Topic))
+	}
+	return interceptor(ctx, in, info, handler)
 }
 
 func _ConnectService_Hello_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
@@ -112,8 +250,132 @@ var ConnectService_ServiceDesc = grpc.ServiceDesc{
 	HandlerType: (*ConnectServiceServer)(nil),
 	Methods: []grpc.MethodDesc{
 		{
+			MethodName: "Call",
+			Handler:    _ConnectService_Call_Handler,
+		},
+		{
+			MethodName: "Publish",
+			Handler:    _ConnectService_Publish_Handler,
+		},
+		{
+			MethodName: "GetLatest",
+			Handler:    _ConnectService_GetLatest_Handler,
+		},
+		{
 			MethodName: "Hello",
 			Handler:    _ConnectService_Hello_Handler,
+		},
+	},
+	Streams: []grpc.StreamDesc{
+		{
+			StreamName:    "Subscribe",
+			Handler:       _ConnectService_Subscribe_Handler,
+			ServerStreams: true,
+		},
+	},
+	Metadata: "api/connect/v1/connect.proto",
+}
+
+const (
+	LocalService_Handle_FullMethodName = "/connect.v1.LocalService/Handle"
+)
+
+// LocalServiceClient is the client API for LocalService service.
+//
+// For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
+//
+// Local services implement this interface on their own Unix socket.
+type LocalServiceClient interface {
+	Handle(ctx context.Context, in *ServiceRequest, opts ...grpc.CallOption) (*ServiceReply, error)
+}
+
+type localServiceClient struct {
+	cc grpc.ClientConnInterface
+}
+
+func NewLocalServiceClient(cc grpc.ClientConnInterface) LocalServiceClient {
+	return &localServiceClient{cc}
+}
+
+func (c *localServiceClient) Handle(ctx context.Context, in *ServiceRequest, opts ...grpc.CallOption) (*ServiceReply, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ServiceReply)
+	err := c.cc.Invoke(ctx, LocalService_Handle_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// LocalServiceServer is the server API for LocalService service.
+// All implementations must embed UnimplementedLocalServiceServer
+// for forward compatibility.
+//
+// Local services implement this interface on their own Unix socket.
+type LocalServiceServer interface {
+	Handle(context.Context, *ServiceRequest) (*ServiceReply, error)
+	mustEmbedUnimplementedLocalServiceServer()
+}
+
+// UnimplementedLocalServiceServer must be embedded to have
+// forward compatible implementations.
+//
+// NOTE: this should be embedded by value instead of pointer to avoid a nil
+// pointer dereference when methods are called.
+type UnimplementedLocalServiceServer struct{}
+
+func (UnimplementedLocalServiceServer) Handle(context.Context, *ServiceRequest) (*ServiceReply, error) {
+	return nil, status.Error(codes.Unimplemented, "method Handle not implemented")
+}
+func (UnimplementedLocalServiceServer) mustEmbedUnimplementedLocalServiceServer() {}
+func (UnimplementedLocalServiceServer) testEmbeddedByValue()                      {}
+
+// UnsafeLocalServiceServer may be embedded to opt out of forward compatibility for this service.
+// Use of this interface is not recommended, as added methods to LocalServiceServer will
+// result in compilation errors.
+type UnsafeLocalServiceServer interface {
+	mustEmbedUnimplementedLocalServiceServer()
+}
+
+func RegisterLocalServiceServer(s grpc.ServiceRegistrar, srv LocalServiceServer) {
+	// If the following call panics, it indicates UnimplementedLocalServiceServer was
+	// embedded by pointer and is nil.  This will cause panics if an
+	// unimplemented method is ever invoked, so we test this at initialization
+	// time to prevent it from happening at runtime later due to I/O.
+	if t, ok := srv.(interface{ testEmbeddedByValue() }); ok {
+		t.testEmbeddedByValue()
+	}
+	s.RegisterService(&LocalService_ServiceDesc, srv)
+}
+
+func _LocalService_Handle_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ServiceRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(LocalServiceServer).Handle(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: LocalService_Handle_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(LocalServiceServer).Handle(ctx, req.(*ServiceRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+// LocalService_ServiceDesc is the grpc.ServiceDesc for LocalService service.
+// It's only intended for direct use with grpc.RegisterService,
+// and not to be introspected or modified (even as a copy)
+var LocalService_ServiceDesc = grpc.ServiceDesc{
+	ServiceName: "connect.v1.LocalService",
+	HandlerType: (*LocalServiceServer)(nil),
+	Methods: []grpc.MethodDesc{
+		{
+			MethodName: "Handle",
+			Handler:    _LocalService_Handle_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

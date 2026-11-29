@@ -11,10 +11,9 @@ uses gRPC over Unix sockets. The intended remote transport connects devices'
 enforces which information each peer is authorized to receive. Local operations
 must not depend on a working remote connection.
 
-Remote transport, gateway authorization, and the communication patterns below
-are architectural goals, not currently implemented features. The current daemon
-only serves a minimal local gRPC Hello RPC. Implement features incrementally
-when requested; do not build the entire architecture ahead of need.
+The daemon supports local request/reply and pub/sub over gRPC. Remote transport
+and gateway authorization remain architectural goals. Implement features
+incrementally when requested.
 
 # Future hypotheses
 
@@ -36,8 +35,7 @@ evaluating them; do not assume a linked draft is a finalized standard.
 # Communication semantics
 
 - Current communication work is limited to local request/reply and pub/sub.
-  Read `docs/zguide.md` for Guide references and proposed local semantics;
-  the notes do not imply that routing or subscriptions are already implemented.
+  Read `docs/zguide.md` for Guide references and the rationale for local semantics.
 - Use the communication pattern appropriate to the information, including
   request/reply and publish/subscribe. The ZeroMQ Guide can inspire design;
   do not introduce a ZeroMQ library or dependency.
@@ -58,7 +56,8 @@ evaluating them; do not assume a linked draft is a finalized standard.
 - Keep changes minimal. Avoid speculative abstractions, additional layers, or
   packages until a concrete need exists.
 - Keep executable-specific code in `cmd/<name>/`, including CLI definitions and
-  server implementation. Do not create `internal/<name>` just to wrap a binary.
+  daemon setup. Shared request routing and topic subscriptions live in
+  `internal/messaging`. Do not create `internal/<name>` just to wrap a binary.
 - Use `github.com/urfave/cli/v3` for CLI handling across executables. Shared
   process lifecycle code lives in `internal/cliapp`.
 - Use `log/slog` for application logs, writing to stderr for systemd-journald
