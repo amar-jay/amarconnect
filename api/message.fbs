@@ -1,0 +1,15 @@
+namespace frame;
+
+enum Kind : ubyte { Unknown, Hello, Call, Publish, Subscribe, Latest, Handle, Reply }
+
+table Message {
+  kind:Kind;
+  service:string;
+  operation:string;
+  topic:string;
+  payload:[ubyte];
+  error:string;
+}
+
+root_type Message;
+file_identifier "AMRC";

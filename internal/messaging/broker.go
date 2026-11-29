@@ -7,54 +7,81 @@ import (
 	"sync"
 	"time"
 
-	connectv1 "amarconnect/api/connect/v1"
-	"google.golang.org/grpc"
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/status"
+	"amarconnect/api/frame"
+	"amarconnect/internal/transport"
+	"errors"
 )
 
 // Broker routes local calls and distributes topic publications.
 type Broker struct {
-	connectv1.UnimplementedConnectServiceServer
-	services map[string]connectv1.LocalServiceClient
+	services map[string]string
 	mu       sync.Mutex
-	latest   map[string]*connectv1.Publication
-	watchers map[string]map[chan *connectv1.Publication]struct{}
+	latest   map[string]*transport.Message
+	watchers map[string]map[chan *transport.Message]struct{}
 }
 
 // New creates a broker with a fixed set of service routes.
-func New(services map[string]connectv1.LocalServiceClient) *Broker {
+func New(services map[string]string) *Broker {
 	return &Broker{
 		services: maps.Clone(services),
-		latest:   make(map[string]*connectv1.Publication),
-		watchers: make(map[string]map[chan *connectv1.Publication]struct{}),
+		latest:   make(map[string]*transport.Message),
+		watchers: make(map[string]map[chan *transport.Message]struct{}),
 	}
 }
 
-func (s *Broker) Call(ctx context.Context, req *connectv1.CallRequest) (*connectv1.ServiceReply, error) {
-	if req.GetService() == "" || req.GetRequest().GetOperation() == "" {
-		return nil, status.Error(codes.InvalidArgument, "service and operation are required")
+func (s *Broker) Handle(ctx context.Context, msg transport.Message, send func(transport.Message) error) error {
+	switch msg.Kind {
+	case frame.KindHello:
+		name := string(msg.Payload)
+		if name == "" {
+			name = "world"
+		}
+		return send(transport.Message{Payload: []byte("Hello, " + name + "!")})
+	case frame.KindCall:
+		if msg.Service == "" || msg.Operation == "" {
+			return errors.New("service and operation are required")
+		}
+		socket := s.services[msg.Service]
+		if socket == "" {
+			return errors.New("unknown service")
+		}
+		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		msg.Kind = frame.KindHandle
+		reply, err := transport.Exchange(ctx, socket, msg)
+		if err != nil {
+			return err
+		}
+		return send(reply)
+	case frame.KindPublish:
+		if err := s.publish(&msg); err != nil {
+			return err
+		}
+		return send(transport.Message{})
+	case frame.KindLatest:
+		latest, err := s.latestValue(msg.Topic)
+		if err != nil {
+			return err
+		}
+		return send(*latest)
+	case frame.KindSubscribe:
+		return s.subscribe(ctx, msg.Topic, send)
+	default:
+		return errors.New("unsupported message kind")
 	}
-	service := s.services[req.GetService()]
-	if service == nil {
-		return nil, status.Error(codes.NotFound, "unknown service")
-	}
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	return service.Handle(ctx, req.GetRequest())
 }
 
-func (s *Broker) Publish(_ context.Context, pub *connectv1.Publication) (*connectv1.PublishReply, error) {
-	if err := validateTopic(pub.GetTopic()); err != nil {
-		return nil, err
+func (s *Broker) publish(pub *transport.Message) error {
+	if err := validateTopic(pub.Topic); err != nil {
+		return err
 	}
-	if len(pub.GetPayload()) > 64*1024 {
-		return nil, status.Error(codes.InvalidArgument, "publication exceeds 64 KiB")
+	if len(pub.Payload) > 64*1024 {
+		return errors.New("publication exceeds 64 KiB")
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.latest[pub.Topic] == nil && len(s.latest) >= 128 {
-		return nil, status.Error(codes.ResourceExhausted, "topic limit reached")
+		return errors.New("topic limit reached")
 	}
 	s.latest[pub.Topic] = pub
 	for updates := range s.watchers[pub.Topic] {
@@ -65,31 +92,30 @@ func (s *Broker) Publish(_ context.Context, pub *connectv1.Publication) (*connec
 		}
 		updates <- pub
 	}
-	return &connectv1.PublishReply{}, nil
+	return nil
 }
 
-func (s *Broker) GetLatest(_ context.Context, topic *connectv1.Topic) (*connectv1.Publication, error) {
-	if err := validateTopic(topic.GetName()); err != nil {
+func (s *Broker) latestValue(name string) (*transport.Message, error) {
+	if err := validateTopic(name); err != nil {
 		return nil, err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	pub := s.latest[topic.Name]
+	pub := s.latest[name]
 	if pub == nil {
-		return nil, status.Error(codes.NotFound, "topic has no value")
+		return nil, errors.New("topic has no value")
 	}
 	return pub, nil
 }
 
-func (s *Broker) Subscribe(topic *connectv1.Topic, stream grpc.ServerStreamingServer[connectv1.Publication]) error {
-	name := topic.GetName()
+func (s *Broker) subscribe(ctx context.Context, name string, send func(transport.Message) error) error {
 	if err := validateTopic(name); err != nil {
 		return err
 	}
-	updates := make(chan *connectv1.Publication, 1)
+	updates := make(chan *transport.Message, 1)
 	s.mu.Lock()
 	if s.watchers[name] == nil {
-		s.watchers[name] = make(map[chan *connectv1.Publication]struct{})
+		s.watchers[name] = make(map[chan *transport.Message]struct{})
 	}
 	s.watchers[name][updates] = struct{}{}
 	snapshot := s.latest[name]
@@ -104,16 +130,16 @@ func (s *Broker) Subscribe(topic *connectv1.Topic, stream grpc.ServerStreamingSe
 	}()
 
 	if snapshot != nil {
-		if err := stream.Send(snapshot); err != nil {
+		if err := send(*snapshot); err != nil {
 			return err
 		}
 	}
 	for {
 		select {
-		case <-stream.Context().Done():
-			return stream.Context().Err()
+		case <-ctx.Done():
+			return ctx.Err()
 		case pub := <-updates:
-			if err := stream.Send(pub); err != nil {
+			if err := send(*pub); err != nil {
 				return err
 			}
 		}
@@ -122,7 +148,7 @@ func (s *Broker) Subscribe(topic *connectv1.Topic, stream grpc.ServerStreamingSe
 
 func validateTopic(name string) error {
 	if name == "" || len(name) > 128 {
-		return status.Error(codes.InvalidArgument, "topic name must be 1–128 bytes")
+		return errors.New("topic name must be 1–128 bytes")
 	}
 	return nil
 }

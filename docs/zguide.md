@@ -1,7 +1,7 @@
 # Local messaging: notes from the ZeroMQ Guide
 
 These notes use the Guide as a design reference for Amarconnect. We use Go,
-gRPC, and Unix sockets; no ZeroMQ library or wire protocol is planned. See the [README](../README.md#local-messaging-demo) for the implemented RPCs and
+FlatBuffers, and Unix sockets; no ZeroMQ library or wire protocol is planned. See the [example guide](examples.md) for the implemented RPCs and
 example. These notes describe their design rationale and possible extensions.
 
 ## What the Guide contributes
@@ -10,7 +10,7 @@ example. These notes describe their design rationale and possible extensions.
 request/reply, publish/subscribe, and pipelines. Request/reply pairs a request
 with a response; publish/subscribe distributes updates to interested receivers.
 ZeroMQ's basic REQ/REP sockets enforce alternating send/receive operations.
-That socket rule does not need to carry over to gRPC: independent RPCs can run
+That socket rule does not need to carry over here. Independent calls use separate connections and can run
 concurrently.
 
 [Chapter 2: Sockets and Patterns](https://zguide.zeromq.org/docs/chapter2/)
@@ -33,7 +33,7 @@ separate request/reply path can recover state that a subscriber missed.
 
 ## Applying this locally
 
-The following are proposed Amarconnect choices, rather than claims that gRPC
+The following are proposed Amarconnect choices, rather than claims that the transport
 automatically provides the Guide's semantics. Services connect to the local
 `connectd` Unix socket. Conceptually, requests flow from a caller through
 `connectd` to a service, with replies returning to the caller. Publications flow
@@ -50,8 +50,8 @@ The current implementation configures named Unix socket routes at startup.
 
 ## Request/reply
 
-Use unary gRPC calls as the starting point. A request must identify its target
-service and operation; a reply must correspond to that request. Providers receive forwarded calls through `LocalService.Handle` and define their
+Use a single request and reply per Unix connection. A request must identify its target
+service and operation; a reply must correspond to that request. Providers receive forwarded calls through a `Handle` frame and define their
 own operation and payload formats.
 
 Give requests deadlines and propagate cancellation. A successful transport
@@ -65,10 +65,10 @@ exactly-once execution.
 
 ## Publish/subscribe
 
-Use gRPC streams as the starting transport for subscriptions. A successful
+Keep the Unix connection open for subscriptions. A successful
 publish call means only what its contract explicitly acknowledges; it must not
 silently imply that every subscriber received or acted on the publication.
-gRPC flow control does not choose application queue or overflow policies for us.
+Socket flow control does not choose application queue or overflow policies for us.
 
 For replaceable telemetry, keep each subscriber's queue bounded and define
 whether overflow drops older samples or disconnects the subscriber. A slow

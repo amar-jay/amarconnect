@@ -9,38 +9,40 @@ import (
 	"sync"
 	"time"
 
-	connectv1 "amarconnect/api/connect/v1"
+	"amarconnect/api/frame"
 	"amarconnect/internal/cliapp"
+	"amarconnect/internal/transport"
 	"github.com/urfave/cli/v3"
-	"google.golang.org/grpc"
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/credentials/insecure"
-	"google.golang.org/grpc/status"
 )
 
 type provider struct {
-	connectv1.UnimplementedLocalServiceServer
 	mu      sync.Mutex
 	enabled bool
 }
 
-func (p *provider) Handle(_ context.Context, req *connectv1.ServiceRequest) (*connectv1.ServiceReply, error) {
+func (p *provider) Handle(_ context.Context, req transport.Message, send func(transport.Message) error) error {
 	p.mu.Lock()
-	defer p.mu.Unlock()
-	switch req.GetOperation() {
+
+	if req.Kind != frame.KindHandle {
+		p.mu.Unlock()
+		return fmt.Errorf("expected a service request")
+	}
+	switch req.Operation {
 	case "status":
 	case "enable":
 		p.enabled = true
 	case "disable":
 		p.enabled = false
 	default:
-		return nil, status.Error(codes.Unimplemented, "unknown Wi-Fi operation")
+		p.mu.Unlock()
+		return fmt.Errorf("unknown Wi-Fi operation")
 	}
 	value := "disabled"
 	if p.enabled {
 		value = "enabled"
 	}
-	return &connectv1.ServiceReply{Payload: []byte(value)}, nil
+	p.mu.Unlock()
+	return send(transport.Message{Payload: []byte(value)})
 }
 
 func main() {
@@ -65,32 +67,18 @@ func serve(ctx context.Context, cmd *cli.Command) error {
 		return err
 	}
 	defer listener.Close()
-	server := grpc.NewServer()
-	connectv1.RegisterLocalServiceServer(server, &provider{})
-	stop := context.AfterFunc(ctx, server.Stop)
-	defer stop()
-	err = server.Serve(listener)
-	if ctx.Err() != nil {
-		return nil
-	}
-	return err
+	return transport.Serve(ctx, listener, (&provider{}).Handle)
 }
 
 func call(ctx context.Context, cmd *cli.Command) error {
-	conn, err := grpc.NewClient("unix://"+cmd.String("socket"), grpc.WithTransportCredentials(insecure.NewCredentials()), grpc.WithDisableRetry())
-	if err != nil {
-		return err
-	}
-	defer conn.Close()
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	reply, err := connectv1.NewConnectServiceClient(conn).Call(ctx, &connectv1.CallRequest{
-		Service: "wifi",
-		Request: &connectv1.ServiceRequest{Operation: cmd.Name},
+	reply, err := transport.Exchange(ctx, cmd.String("socket"), transport.Message{
+		Kind: frame.KindCall, Service: "wifi", Operation: cmd.Name,
 	})
 	if err != nil {
 		return err
 	}
-	fmt.Fprintln(cmd.Writer, string(reply.GetPayload()))
+	fmt.Fprintln(cmd.Writer, string(reply.Payload))
 	return nil
 }

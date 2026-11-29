@@ -9,11 +9,10 @@ import (
 	"os"
 	"time"
 
-	connectv1 "amarconnect/api/connect/v1"
+	"amarconnect/api/frame"
 	"amarconnect/internal/cliapp"
+	"amarconnect/internal/transport"
 	"github.com/urfave/cli/v3"
-	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials/insecure"
 )
 
 const topic = "motion.acceleration"
@@ -35,16 +34,11 @@ func main() {
 }
 
 func run(ctx context.Context, cmd *cli.Command) error {
-	conn, err := grpc.NewClient("unix://"+cmd.String("socket"), grpc.WithTransportCredentials(insecure.NewCredentials()))
-	if err != nil {
-		return err
-	}
-	defer conn.Close()
-	client := connectv1.NewConnectServiceClient(conn)
+	var err error
 	if cmd.Name == "publish" {
-		err = publish(ctx, client)
+		err = publish(ctx, cmd.String("socket"))
 	} else {
-		err = watch(ctx, cmd, client)
+		err = watch(ctx, cmd)
 	}
 	if ctx.Err() != nil {
 		return nil
@@ -52,7 +46,7 @@ func run(ctx context.Context, cmd *cli.Command) error {
 	return err
 }
 
-func publish(ctx context.Context, client connectv1.ConnectServiceClient) error {
+func publish(ctx context.Context, socket string) error {
 	ticker := time.NewTicker(200 * time.Millisecond)
 	defer ticker.Stop()
 	for {
@@ -68,7 +62,7 @@ func publish(ctx context.Context, client connectv1.ConnectServiceClient) error {
 				return err
 			}
 			callCtx, cancel := context.WithTimeout(ctx, time.Second)
-			_, err = client.Publish(callCtx, &connectv1.Publication{Topic: topic, Payload: payload})
+			_, err = transport.Exchange(callCtx, socket, transport.Message{Kind: frame.KindPublish, Topic: topic, Payload: payload})
 			cancel()
 			if err != nil {
 				return err
@@ -77,16 +71,17 @@ func publish(ctx context.Context, client connectv1.ConnectServiceClient) error {
 	}
 }
 
-func watch(ctx context.Context, cmd *cli.Command, client connectv1.ConnectServiceClient) error {
-	stream, err := client.Subscribe(ctx, &connectv1.Topic{Name: topic})
+func watch(ctx context.Context, cmd *cli.Command) error {
+	stream, closeConn, err := transport.Open(ctx, cmd.String("socket"), transport.Message{Kind: frame.KindSubscribe, Topic: topic})
 	if err != nil {
 		return err
 	}
+	defer closeConn()
 	for {
-		sample, err := stream.Recv()
+		sample, err := transport.Reply(stream)
 		if err != nil {
 			return err
 		}
-		fmt.Fprintln(cmd.Writer, string(sample.GetPayload()))
+		fmt.Fprintln(cmd.Writer, string(sample.Payload))
 	}
 }

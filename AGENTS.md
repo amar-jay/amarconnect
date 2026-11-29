@@ -6,12 +6,12 @@ when peer devices or the network are unavailable.
 
 Services manage capabilities such as GPS, motion sensors, Wi-Fi, and cameras.
 They exchange information through a shared local `connectd`. Local communication
-uses gRPC over Unix sockets. The intended remote transport connects devices'
+uses FlatBuffers over Unix sockets. The intended remote transport connects devices'
 `connectd` instances over authenticated, encrypted TCP connections. A gateway
 enforces which information each peer is authorized to receive. Local operations
 must not depend on a working remote connection.
 
-The daemon supports local request/reply and pub/sub over gRPC. Remote transport
+The daemon supports local request/reply and pub/sub over Unix sockets. Remote transport
 and gateway authorization remain architectural goals. Implement features
 incrementally when requested.
 
@@ -21,7 +21,7 @@ Tailscale/tailcat is a possible direction for IoT-style device connectivity.
 QUIC is a possible future transport for high-throughput data such as video.
 Neither is a selected dependency or an implementation requirement. Do not add
 integrations, transport abstractions, or dependencies for these ideas unless
-requested. Keep the current scope focused on local gRPC and the incremental
+requested. Keep the current scope focused on local messaging and the incremental
 service communication work.
 
 References to revisit when evaluating media transport:
@@ -63,21 +63,21 @@ evaluating them; do not assume a linked draft is a finalized standard.
 - Use `log/slog` for application logs, writing to stderr for systemd-journald
   capture. Keep command output on stdout. The current text handler does not map
   attributes or severity to native journal fields.
-- Define gRPC contracts in `api/<service>/v1/`. Regenerate Go bindings with
-  `make proto`; do not edit generated files by hand. Keep generated bindings in
-  the repository so ordinary builds do not need protobuf generators.
+- Define wire messages in `api/message.fbs`. Run `make schema` with `flatc`
+  to regenerate the Go bindings. Keep generated bindings in the repository.
 - Keep reusable public library APIs outside `internal/`.
 - Preserve graceful signal handling and Unix socket cleanup.
 - Do not add tests unless the user asks for them. Use build, vet, and small
   manual checks appropriate to the change.
-- Keep the README accurate about what is implemented and what is planned.
+- Keep the README focused on the project overview. Put example walkthroughs
+  and detailed design notes in `docs/`.
+- See `docs/transport.md` for the Unix socket and FlatBuffers protocol.
 
 # Development
 
 - `make build`: build executables into `bin/`.
 - `make vet`: run Go static checks.
-- `make proto`: install pinned generators and regenerate protobuf bindings;
-  requires `protoc`.
+- `make schema` regenerates FlatBuffers bindings and requires `flatc`.
 - `make fmt`: format Go packages.
 
 The default Snap Go launcher may fail in this environment. If needed, use the

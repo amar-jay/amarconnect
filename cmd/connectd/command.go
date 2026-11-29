@@ -12,7 +12,7 @@ import (
 func newCommand() *cli.Command {
 	return &cli.Command{
 		Name:  "connectd",
-		Usage: "Run the connectd gRPC server over a Unix socket",
+		Usage: "Run the connectd Unix socket server",
 		Flags: []cli.Flag{
 			&cli.StringSliceFlag{Name: "service", Usage: "Local service route NAME=/absolute/socket (repeatable)"},
 			&cli.StringFlag{
