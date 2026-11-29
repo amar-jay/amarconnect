@@ -55,6 +55,7 @@ func PublishState(
 		publishCtx, cancel := context.WithTimeout(ctx, time.Second)
 		_, err = Exchange(publishCtx, socket, Message{
 			Kind: KindPublish, Topic: topic, Payload: msg.Payload, PayloadType: msg.PayloadType,
+			StatePublishedUnixNanos: time.Now().UnixNano(),
 		})
 		cancel()
 		if ctx.Err() != nil {

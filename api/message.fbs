@@ -17,6 +17,7 @@ table Message {
   peer:string;
   budget_millis:uint;
   reusable_connection:bool;
+  state_published_unix_nanos:long;
 }
 
 root_type Message;

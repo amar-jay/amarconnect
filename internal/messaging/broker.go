@@ -106,7 +106,17 @@ func (s *Broker) publish(pub transport.Message) error {
 		return &transport.ReplyError{Code: frame.ErrorCodeRateLimited, Message: "publication bandwidth exceeded"}
 	}
 	s.ingress.tokens -= float64(pub.ReceivedBytes)
+	if previous := s.latest[pub.Topic]; previous != nil && previous.message.StatePublishedUnixNanos != 0 &&
+		(pub.StatePublishedUnixNanos <= 0 || pub.PayloadType != previous.message.PayloadType) {
+		return &transport.ReplyError{Code: frame.ErrorCodeInvalidArgument, Message: "state topic requires a snapshot of its existing payload type"}
+	}
 	retained := transport.Message{Topic: pub.Topic, Payload: bytes.Clone(pub.Payload), PayloadType: pub.PayloadType}
+	if pub.StatePublishedUnixNanos != 0 {
+		if pub.StatePublishedUnixNanos < 0 || len(pub.Payload) == 0 {
+			return &transport.ReplyError{Code: frame.ErrorCodeInvalidArgument, Message: "invalid state publication"}
+		}
+		retained.StatePublishedUnixNanos = time.Now().UnixNano()
+	}
 	size, err := transport.ReplySize(retained)
 	if err != nil {
 		return err

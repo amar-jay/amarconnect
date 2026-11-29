@@ -69,6 +69,10 @@ func main() {
 				socketFlag("/tmp/amarconnect-b-wifid.sock"),
 				&cli.StringFlag{Name: "broker", Value: "/tmp/amarconnect-b.sock", Usage: "Broker socket for publishing state"},
 			}, Action: serve},
+			{Name: "watch", Usage: "Watch Wi-Fi state and freshness", Flags: []cli.Flag{
+				socketFlag("/tmp/amarconnect-b.sock"),
+				&cli.DurationFlag{Name: "max-age", Value: 90 * time.Second, Usage: "Maximum age of a Wi-Fi snapshot"},
+			}, Action: watchState},
 			{Name: "latest", Usage: "Read the broker’s cached Wi-Fi state", Flags: []cli.Flag{socketFlag("/tmp/amarconnect-b.sock")}, Action: latest},
 			{Name: "status", Flags: []cli.Flag{socketFlag("/tmp/amarconnect-b.sock")}, Action: call},
 			{Name: "enable", Flags: []cli.Flag{socketFlag("/tmp/amarconnect-b.sock")}, Action: call},
@@ -157,5 +161,32 @@ func printState(cmd *cli.Command, enabled bool) error {
 		value = "enabled"
 	}
 	_, err := fmt.Fprintln(cmd.Writer, value)
+	return err
+}
+
+func watchState(ctx context.Context, cmd *cli.Command) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var outputErr error
+	err := transport.WatchState(ctx, cmd.String("socket"), wifiTopic, cmd.Duration("max-age"), func(update transport.StateUpdate) {
+		state, err := decodeWifiStatus(update.Message)
+		if err != nil {
+			outputErr = err
+			cancel()
+			return
+		}
+		_, outputErr = fmt.Fprintf(cmd.Writer, "enabled=%t published_at=%s resync=%t stale=%t\n",
+			state.Enabled, time.Unix(0, update.Message.StatePublishedUnixNanos).UTC().Format(time.RFC3339Nano),
+			update.Resync, update.Stale)
+		if outputErr != nil {
+			cancel()
+		}
+	})
+	if outputErr != nil {
+		return outputErr
+	}
+	if ctx.Err() != nil {
+		return nil
+	}
 	return err
 }

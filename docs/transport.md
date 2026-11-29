@@ -118,3 +118,19 @@ cannot be reached returns `Unavailable`. Commands are sent once per call.
 `PublishState` also listens for readiness. It republishes on a new broker
 session, so the refresh interval does not determine restart recovery time.
 Periodic refresh still covers transient publication failures and older brokers.
+
+### State snapshots
+
+`PublishState` sends a complete snapshot. The broker timestamps it and keeps
+the latest value. Use one authoritative publisher per state topic.
+
+`WatchState` registers the subscription and captures the retained value
+atomically. Later snapshots replace the current value. The broker may
+coalesce updates under backpressure. The watcher marks the current value
+stale on disconnect or after its maximum age. The first snapshot after
+reconnect or expiry is marked as a resync. A fresh snapshot after a
+provider restart can be applied directly.
+
+Choose a maximum age longer than the publication refresh interval if
+unchanged state should remain fresh. Ordinary motion publications keep
+their existing latest-value behavior.

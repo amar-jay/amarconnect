@@ -195,8 +195,20 @@ func (rcv *Message) MutateReusableConnection(n bool) bool {
 	return rcv._tab.MutateBoolSlot(26, n)
 }
 
+func (rcv *Message) StatePublishedUnixNanos() int64 {
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(28))
+	if o != 0 {
+		return rcv._tab.GetInt64(o + rcv._tab.Pos)
+	}
+	return 0
+}
+
+func (rcv *Message) MutateStatePublishedUnixNanos(n int64) bool {
+	return rcv._tab.MutateInt64Slot(28, n)
+}
+
 func MessageStart(builder *flatbuffers.Builder) {
-	builder.StartObject(12)
+	builder.StartObject(13)
 }
 func MessageAddKind(builder *flatbuffers.Builder, kind Kind) {
 	builder.PrependByteSlot(0, byte(kind), 0)
@@ -236,6 +248,9 @@ func MessageAddBudgetMillis(builder *flatbuffers.Builder, budgetMillis uint32) {
 }
 func MessageAddReusableConnection(builder *flatbuffers.Builder, reusableConnection bool) {
 	builder.PrependBoolSlot(11, reusableConnection, false)
+}
+func MessageAddStatePublishedUnixNanos(builder *flatbuffers.Builder, statePublishedUnixNanos int64) {
+	builder.PrependInt64Slot(12, statePublishedUnixNanos, 0)
 }
 func MessageEnd(builder *flatbuffers.Builder) flatbuffers.UOffsetT {
 	return builder.EndObject()

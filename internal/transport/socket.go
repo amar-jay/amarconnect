@@ -35,6 +35,7 @@ type Message struct {
 	ErrorCode                 frame.ErrorCode
 	deadlineUnixNanos         int64
 	ReceivedBytes             int
+	StatePublishedUnixNanos   int64
 }
 
 func validateKind(kind frame.Kind) error {
@@ -98,7 +99,8 @@ func Read(r io.Reader) (message Message, err error) {
 		return Message{}, err
 	}
 	return Message{Kind: kind, Peer: string(f.Peer()), budgetMillis: f.BudgetMillis(), reusableConnection: f.ReusableConnection(), Service: string(f.Service()), Operation: string(f.Operation()),
-		Topic: string(f.Topic()), Payload: payload, PayloadType: payloadType, Error: string(f.Error()), ErrorCode: f.ErrorCode(), deadlineUnixNanos: f.DeadlineUnixNanos(), ReceivedBytes: int(size) + len(header)}, nil
+		Topic: string(f.Topic()), Payload: payload, PayloadType: payloadType, Error: string(f.Error()), ErrorCode: f.ErrorCode(), deadlineUnixNanos: f.DeadlineUnixNanos(), ReceivedBytes: int(size) + len(header),
+		StatePublishedUnixNanos: f.StatePublishedUnixNanos()}, nil
 }
 
 func encode(m Message) ([]byte, error) {
@@ -119,6 +121,7 @@ func encode(m Message) ([]byte, error) {
 	peer := b.CreateString(m.Peer)
 	frame.MessageStart(b)
 	frame.MessageAddKind(b, m.Kind)
+	frame.MessageAddStatePublishedUnixNanos(b, m.StatePublishedUnixNanos)
 	frame.MessageAddPeer(b, peer)
 	frame.MessageAddBudgetMillis(b, m.budgetMillis)
 	frame.MessageAddReusableConnection(b, m.reusableConnection)
