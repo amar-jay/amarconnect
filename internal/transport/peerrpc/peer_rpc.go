@@ -1,13 +1,16 @@
-package tcptls
+package peerrpc
 
 import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"amarconnect/api/frame"
@@ -39,19 +42,22 @@ const (
 
 // PeerEndpoint describes an mTLS peer's address and certificate identity.
 type PeerEndpoint struct {
-	Address, Identity string
-	MaxConnections    int
+	Address, QUICAddress, Identity string
+	MaxConnections                 int
 }
 
-// PeerRPC carries unary peer requests over pooled TCP/TLS connections.
+// PeerRPC carries unary peer requests over TCP/TLS with optional QUIC fallback.
 type PeerRPC struct {
-	listen    string
-	endpoints map[string]PeerEndpoint
-	tls       *PeerTLS
-	pool      *connectionPool
+	listen, quicListen string
+	endpoints          map[string]PeerEndpoint
+	tls                *peerTLS
+	pool               *connectionPool
 }
 
-func NewPeerRPC(listen, certificate, privateKey, ca, dir string, endpoints map[string]PeerEndpoint) (*PeerRPC, error) {
+func NewPeerRPC(listen, quicListen, certificate, privateKey, ca, dir string, endpoints map[string]PeerEndpoint) (*PeerRPC, error) {
+	if quicListen != "" && !validUDPAddress(quicListen, true) {
+		return nil, fmt.Errorf("quic_listen requires a UDP host:port address")
+	}
 	identities := make(map[string]bool)
 	for name, peer := range endpoints {
 		if name == "" || !validIdentity(peer.Identity) || identities[peer.Identity] {
@@ -60,6 +66,9 @@ func NewPeerRPC(listen, certificate, privateKey, ca, dir string, endpoints map[s
 		identities[peer.Identity] = true
 		if peer.MaxConnections < 0 || peer.MaxConnections > connectionLimit {
 			return nil, fmt.Errorf("peer %q: max_connections must be between 0 and %d", name, connectionLimit)
+		}
+		if peer.QUICAddress != "" && (peer.Address == "" || !validUDPAddress(peer.QUICAddress, false)) {
+			return nil, fmt.Errorf("peer %q: quic_address requires a UDP host:port and a TCP address", name)
 		}
 		if peer.Address != "" {
 			host, port, err := net.SplitHostPort(peer.Address)
@@ -74,11 +83,20 @@ func NewPeerRPC(listen, certificate, privateKey, ca, dir string, endpoints map[s
 		}
 		return filepath.Join(dir, name)
 	}
-	tls, err := LoadPeerTLS(path(certificate), path(privateKey), path(ca))
+	tls, err := loadPeerTLS(path(certificate), path(privateKey), path(ca))
 	if err != nil {
 		return nil, err
 	}
-	return &PeerRPC{listen: listen, endpoints: endpoints, tls: tls, pool: newConnectionPool(endpoints)}, nil
+	return &PeerRPC{listen: listen, quicListen: quicListen, endpoints: endpoints, tls: tls, pool: newConnectionPool(endpoints)}, nil
+}
+
+func validUDPAddress(address string, listen bool) bool {
+	host, port, err := net.SplitHostPort(address)
+	if err != nil || (!listen && host == "") {
+		return false
+	}
+	value, err := strconv.ParseUint(port, 10, 16)
+	return err == nil && (listen || value > 0)
 }
 
 func (p *PeerRPC) Close() { p.pool.close() }
@@ -101,11 +119,45 @@ func (p *PeerRPC) identify(names []string) (string, error) {
 }
 
 func (p *PeerRPC) Serve(ctx context.Context, handler transport.PeerHandler) error {
-	return p.tls.Serve(ctx, p.listen, connectionLimit, peerTimeout, p.identify, func(ctx context.Context, peer string, conn net.Conn) {
-		transport.ServePeerConn(ctx, conn, serverIdle, func(ctx context.Context, msg transport.Message, send func(transport.Message) error) error {
-			return handler(ctx, peer, msg, send)
+	slots := make(chan struct{}, connectionLimit)
+	serveTCP := func() error {
+		return p.tls.serveTCP(ctx, p.listen, slots, peerTimeout, p.identify, func(ctx context.Context, peer string, conn net.Conn) {
+			transport.ServePeerConn(ctx, conn, serverIdle, func(ctx context.Context, msg transport.Message, send func(transport.Message) error) error {
+				return handler(ctx, peer, msg, send)
+			})
 		})
-	})
+	}
+	if p.quicListen == "" {
+		return serveTCP()
+	}
+	if p.listen == "" {
+		return p.serveQUIC(ctx, slots, handler)
+	}
+
+	tcpDone := make(chan error, 1)
+	go func() {
+		err := serveTCP()
+		if err != nil && ctx.Err() == nil {
+			slog.Error("TCP peer listener failed", "error", err)
+		}
+		tcpDone <- err
+	}()
+	quicErr := p.serveQUIC(ctx, slots, handler)
+	if quicErr != nil && ctx.Err() == nil {
+		slog.Error("QUIC peer listener failed", "error", quicErr)
+	}
+	return errors.Join(quicErr, <-tcpDone)
+}
+
+func canFallback(err error) bool {
+	var connectErr tcpConnectError
+	var dnsErr *net.DNSError
+	if !errors.As(err, &connectErr) || errors.As(err, &dnsErr) {
+		return false
+	}
+	return errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, syscall.ENETUNREACH) ||
+		errors.Is(err, syscall.EHOSTUNREACH) || errors.Is(err, syscall.ETIMEDOUT) ||
+		errors.Is(err, context.DeadlineExceeded)
 }
 
 func (p *PeerRPC) Exchange(ctx context.Context, name string, msg transport.Message) (transport.Message, error) {
@@ -119,7 +171,15 @@ func (p *PeerRPC) Exchange(ctx context.Context, name string, msg transport.Messa
 	ctx, cancel := context.WithTimeout(ctx, peerTimeout)
 	defer cancel()
 	conn, pool, err := p.pool.acquire(ctx, name, func(ctx context.Context) (net.Conn, error) {
-		conn, err := p.tls.Dial(ctx, peer.Address, peer.Identity)
+		var timeout time.Duration
+		if peer.QUICAddress != "" {
+			timeout = 2 * time.Second
+		}
+		conn, err := p.tls.dialTCP(ctx, peer.Address, peer.Identity, timeout)
+		if peer.QUICAddress != "" && ctx.Err() == nil && canFallback(err) {
+			slog.Debug("trying QUIC peer fallback", "peer", name)
+			conn, err = p.tls.dialQUIC(ctx, peer.QUICAddress, peer.Identity)
+		}
 		if err != nil {
 			if transport.ErrorCode(err) == frame.ErrorCodeResourceExhausted {
 				return nil, err
@@ -127,7 +187,7 @@ func (p *PeerRPC) Exchange(ctx context.Context, name string, msg transport.Messa
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
 			}
-			return nil, &transport.ReplyError{Code: frame.ErrorCodeUnavailable, Message: "peer TLS connection failed"}
+			return nil, &transport.ReplyError{Code: frame.ErrorCodeUnavailable, Message: "peer connection failed"}
 		}
 		return conn, nil
 	})

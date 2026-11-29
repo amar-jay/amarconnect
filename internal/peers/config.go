@@ -6,6 +6,7 @@ import (
 )
 
 type Config struct {
+	QUICListen  string          `toml:"quic_listen"`
 	Listen      string          `toml:"listen"`
 	Certificate string          `toml:"certificate"`
 	PrivateKey  string          `toml:"private_key"`
@@ -14,6 +15,7 @@ type Config struct {
 }
 
 type Peer struct {
+	QUICAddress    string   `toml:"quic_address"`
 	MaxConnections int      `toml:"max_connections"`
 	Address        string   `toml:"address"`
 	Identity       string   `toml:"identity"`

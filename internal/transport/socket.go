@@ -264,6 +264,15 @@ func Serve(ctx context.Context, listener net.Listener, handle func(context.Conte
 
 // ServePeerConn handles sequential requests on an authenticated connection.
 func ServePeerConn(ctx context.Context, conn net.Conn, idle time.Duration, handle func(context.Context, Message, func(Message) error) error) {
+	servePeer(ctx, conn, idle, true, handle)
+}
+
+// ServePeerStream serves one peer request on a bidirectional stream.
+func ServePeerStream(ctx context.Context, conn net.Conn, idle time.Duration, handle func(context.Context, Message, func(Message) error) error) {
+	servePeer(ctx, conn, idle, false, handle)
+}
+
+func servePeer(ctx context.Context, conn net.Conn, idle time.Duration, reusable bool, handle func(context.Context, Message, func(Message) error) error) {
 	stop := context.AfterFunc(ctx, func() { conn.Close() })
 	defer stop()
 	reader := bufio.NewReader(conn)
@@ -293,7 +302,7 @@ func ServePeerConn(ctx context.Context, conn net.Conn, idle time.Duration, handl
 			sent = true
 			reply.Kind, reply.Peer = frame.KindReply, ""
 			reply.deadlineUnixNanos, reply.budgetMillis = 0, 0
-			reply.reusableConnection = true
+			reply.reusableConnection = reusable
 			deadline, _ := requestCtx.Deadline()
 			writeErr = conn.SetWriteDeadline(deadline)
 			if writeErr == nil {
@@ -308,7 +317,7 @@ func ServePeerConn(ctx context.Context, conn net.Conn, idle time.Duration, handl
 		expired := requestCtx.Err() != nil
 		cancel()
 		releaseFrames()
-		if !sent || writeErr != nil || err != nil || expired {
+		if !reusable || !sent || writeErr != nil || err != nil || expired {
 			return
 		}
 	}

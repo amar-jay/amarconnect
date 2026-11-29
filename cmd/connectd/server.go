@@ -10,10 +10,10 @@ import (
 	"amarconnect/internal/messaging"
 	"amarconnect/internal/peers"
 	"amarconnect/internal/transport"
-	"amarconnect/internal/transport/tcptls"
+	"amarconnect/internal/transport/peerrpc"
 )
 
-var _ peers.Transport = (*tcptls.PeerRPC)(nil)
+var _ peers.Transport = (*peerrpc.PeerRPC)(nil)
 
 func run(ctx context.Context, cfg config, configDir string) error {
 	ctx, cancel := context.WithCancel(ctx)
@@ -24,11 +24,11 @@ func run(ctx context.Context, cfg config, configDir string) error {
 	var gateway *peers.Gateway
 	if cfg.Network != nil {
 		config := cfg.Network
-		endpoints := make(map[string]tcptls.PeerEndpoint, len(config.Peers))
+		endpoints := make(map[string]peerrpc.PeerEndpoint, len(config.Peers))
 		for name, peer := range config.Peers {
-			endpoints[name] = tcptls.PeerEndpoint{Address: peer.Address, Identity: peer.Identity, MaxConnections: peer.MaxConnections}
+			endpoints[name] = peerrpc.PeerEndpoint{Address: peer.Address, QUICAddress: peer.QUICAddress, Identity: peer.Identity, MaxConnections: peer.MaxConnections}
 		}
-		network, err := tcptls.NewPeerRPC(config.Listen, config.Certificate, config.PrivateKey, config.CA, configDir, endpoints)
+		network, err := peerrpc.NewPeerRPC(config.Listen, config.QUICListen, config.Certificate, config.PrivateKey, config.CA, configDir, endpoints)
 		if err != nil {
 			return fmt.Errorf("configure peer transport: %w", err)
 		}
@@ -65,7 +65,7 @@ func run(ctx context.Context, cfg config, configDir string) error {
 			}
 		}()
 	}
-	if gateway != nil && cfg.Network.Listen != "" {
+	if gateway != nil && (cfg.Network.Listen != "" || cfg.Network.QUICListen != "") {
 		go func() {
 			if err := gateway.Serve(ctx, broker.Handle); err != nil && ctx.Err() == nil {
 				slog.Error("peer listener failed", "error", err)

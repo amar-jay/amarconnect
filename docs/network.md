@@ -22,9 +22,28 @@ allow_topics = ["motion.acceleration"]
 Certificate paths are relative to the config file. The peer entry grants the
 named peer permission to read **from this device**. Configure the reciprocal
 peer on the other device and grant only the access that device should expose.
-An omitted listen address makes this broker outbound-only. An omitted peer
-address makes that entry inbound-only. The exact DNS SAN identifies the peer
+With both listen addresses omitted, the broker is outbound-only. An omitted
+peer address makes that entry inbound-only. The exact DNS SAN identifies the peer
 even when its TCP address is an IP. TLS 1.3 and ALPN `amarconnect/1` are required.
+
+## Optional QUIC fallback
+
+Set `quic_listen` in the receiving broker's `[network]` table and
+`quic_address` in the originating broker's entry for that peer. Both take
+explicit UDP host:port values, such as `"192.168.1.21:7444"`. Keep the peer's
+TCP `address` configured.
+
+TCP/TLS remains the first choice. When a fallback address is configured, a
+new TCP connection has up to two seconds to connect. A refusal, unreachable
+address, or connect timeout permits a single QUIC attempt within the existing
+five-second request budget. TLS handshake errors, authorization errors, and
+failures after a request starts do not trigger fallback. QUIC uses the same
+certificate identity and read permissions, with ALPN `amarconnect-quic/1`.
+Each QUIC connection carries one request and reply. The next request tries
+TCP first again.
+
+The receiver's UDP endpoint must be reachable. NAT or firewalls may require
+UDP forwarding. A failed UDP listener leaves Unix and TCP serving available.
 
 ## Choosing a local endpoint
 
@@ -93,11 +112,11 @@ connection when the peer advertises reuse in its reply. Older peers continue
 using one request per connection.
 
 
-The broker shares a limit of 256 connections across its Unix and TLS listeners
+The broker shares a limit of 256 connections across its Unix, TCP/TLS, and QUIC listeners
 and its outbound provider and peer dials. Up to 192 connections can be inbound,
 leaving space for outbound work. Open pooled TLS connections count until they
 close. When the shared budget is full, the listener closes the newly accepted
-connection and waits 250 ms before accepting again. Outbound dials return
+connection. Unix and TCP listeners wait 250 ms before accepting again. Outbound dials return
 `ResourceExhausted` when no slot is available. Unix and TLS listeners also
 wait 250 ms before retrying descriptor exhaustion. These limits count
 connections. Listening sockets and other process descriptors are separate.

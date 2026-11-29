@@ -54,6 +54,15 @@ func reserveConnection(ctx context.Context, inbound bool) (func(), error) {
 	}
 }
 
+// AdmitInbound reserves a slot for an accepted session.
+func AdmitInbound(ctx context.Context) (func(), error) {
+	release, err := reserveConnection(ctx, true)
+	if err == nil && release == nil {
+		release = func() {}
+	}
+	return release, err
+}
+
 func connectionLimitError() error {
 	return &ReplyError{Code: frame.ErrorCodeResourceExhausted, Message: "connection budget exhausted"}
 }
