@@ -25,9 +25,9 @@ for device in a b; do
 done
 sed "s/127.0.0.1:17443/$b:17443/" examples/a/project.toml >"$tmp/a/project/project.toml"
 sed 's/127.0.0.1:17443/0.0.0.0:17443/' examples/b/project.toml >"$tmp/b/project/project.toml"
-CGO_ENABLED=0 "$go_bin" build -o "$tmp/a/hellod" ./examples/a/hellod
-CGO_ENABLED=0 "$go_bin" build -o "$tmp/b/wifid" ./examples/b/wifid
-CGO_ENABLED=0 "$go_bin" build -o "$tmp/b/motiond" ./examples/b/motiond
+CGO_ENABLED=0 "$go_bin" -C examples/a build -o "$tmp/a/hellod" ./hellod
+CGO_ENABLED=0 "$go_bin" -C examples/b build -o "$tmp/b/wifid" ./wifid
+CGO_ENABLED=0 "$go_bin" -C examples/b build -o "$tmp/b/motiond" ./motiond
 
 docker network create --internal "$network" >/dev/null
 for device in a b; do

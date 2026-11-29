@@ -2,7 +2,8 @@
 
 `a/` and `b/` emulate two devices on one Linux machine. A runs `hellod`.
 B runs `wifid` and `motiond`. Each has its own `project.toml`, schemas, and
-generated bindings. Wi-Fi and motion schemas are copied into both projects
+generated bindings, and Go module. Each module uses the repository root as
+a local Amarconnect dependency through its `go.mod`. Wi-Fi and motion schemas are copied into both projects
 because they are the contract shared over the network.
 
 From the repository root, build and create the loopback demo certificates:
@@ -21,23 +22,23 @@ Start these commands in separate terminals:
 ```sh
 ./bin/connectd --config examples/a/project.toml
 ./bin/connectd --config examples/b/project.toml
-go run ./examples/a/hellod serve
-go run ./examples/b/wifid serve
-go run ./examples/b/motiond publish
+go -C examples/a run ./hellod serve
+go -C examples/b run ./wifid serve
+go -C examples/b run ./motiond publish
 ```
 
 Once motiond has published a sample, run:
 
 ```sh
-go run ./examples/b/wifid enable
-go run ./examples/a/hellod status
+go -C examples/b run ./wifid enable
+go -C examples/a run ./hellod status
 ```
 
 Hellod uses A's broker socket and reads B's Wi-Fi state and latest motion
 sample through the aliases in A's config. Repeat the status call within 15
 seconds to reuse its TLS connection. B grants A only those two reads.
 Stopping B's broker makes the remote status call fail. A can still serve its
-own greeting demo with `go run ./examples/a/hellod demo`.
+own greeting demo with `go -C examples/a run ./hellod demo`.
 
 Regenerate each project's bindings separately:
 

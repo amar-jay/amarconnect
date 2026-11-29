@@ -1,0 +1,20 @@
+namespace dining;
+
+attribute "connect_name";
+attribute "connect_call";
+attribute "connect_request";
+attribute "connect_request_id";
+
+enum Action : ubyte { Unknown, Acquire, Release }
+
+table ForkRequest {
+  philosopher:ubyte;
+  action:Action;
+}
+
+table ForkReply (connect_name: "Forks", connect_call: "waiter.forks", connect_request: "ForkRequest", connect_request_id: "FREQ") {
+  granted:bool;
+}
+
+root_type ForkReply;
+file_identifier "FREP";

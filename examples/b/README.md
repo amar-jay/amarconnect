@@ -9,9 +9,9 @@ Wifid uses `amarconnect.MaintainState` to refresh the local `wifi.state` topic
 after the broker reconnects. From the repository root, use:
 
 ```sh
-go run ./examples/b/wifid enable
-go run ./examples/b/wifid status
-go run ./examples/b/wifid latest
+go -C examples/b run ./wifid enable
+go -C examples/b run ./wifid status
+go -C examples/b run ./wifid latest
 ```
 
 Leave wifid running and restart B's broker. `status` queries the provider's
@@ -19,7 +19,7 @@ current state. `latest` reads the broker's cache and returns `enabled` once
 the publisher reconnects. The one-minute periodic refresh is a fallback.
 Use `wifid serve --broker PATH` when running B on a custom broker socket.
 
-Run `go run ./examples/b/wifid watch` to see the snapshot timestamp and
+Run `go -C examples/b run ./wifid watch` to see the snapshot timestamp and
 freshness. Leave it running while you restart the broker or wifid.
 A disconnect or expired value is marked stale, and the first value in the
 new session is marked as a resync. Use `--max-age 2s` to demonstrate expiry

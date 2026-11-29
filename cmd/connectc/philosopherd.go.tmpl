@@ -1,0 +1,81 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"os"
+	"os/signal"
+	"strconv"
+	"syscall"
+	"time"
+
+	dining "{{MODULE}}/gen/dining"
+)
+
+func main() {
+	if len(os.Args) != 2 {
+		fmt.Fprintln(os.Stderr, "usage: philosopherd ID (1, 2, or 3)")
+		os.Exit(2)
+	}
+	id, err := strconv.Atoi(os.Args[1])
+	if err != nil || id < 1 || id > 3 {
+		fmt.Fprintln(os.Stderr, "philosopher ID must be 1, 2, or 3")
+		os.Exit(2)
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := dine(ctx, id); err != nil {
+		slog.Error("philosopher stopped", "id", id, "error", err)
+		os.Exit(1)
+	}
+}
+
+func dine(ctx context.Context, id int) error {
+	log := slog.With("philosopher", id)
+	for ctx.Err() == nil {
+		log.Info("thinking")
+		if !pause(ctx, time.Duration(id)*200*time.Millisecond) {
+			return nil
+		}
+		for ctx.Err() == nil {
+			granted, err := forks(context.WithoutCancel(ctx), id, dining.ActionAcquire)
+			if err != nil {
+				return fmt.Errorf("acquire forks: %w", err)
+			}
+			if !granted {
+				pause(ctx, 150*time.Millisecond)
+				continue
+			}
+			log.Info("eating")
+			pause(ctx, 500*time.Millisecond)
+			// Return the forks even if shutdown interrupted the meal.
+			if _, err := forks(context.WithoutCancel(ctx), id, dining.ActionRelease); err != nil {
+				return fmt.Errorf("release forks: %w", err)
+			}
+			log.Info("returned forks")
+			break
+		}
+	}
+	return nil
+}
+
+func forks(ctx context.Context, id int, action dining.Action) (bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	reply, err := Forks(ctx, "/tmp/amarconnect.sock", &dining.ForkRequestT{
+		Philosopher: uint8(id), Action: action,
+	})
+	return err == nil && reply.Granted, err
+}
+
+func pause(ctx context.Context, duration time.Duration) bool {
+	timer := time.NewTimer(duration)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-timer.C:
+		return true
+	}
+}

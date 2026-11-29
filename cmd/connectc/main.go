@@ -1,4 +1,4 @@
-// Command connectc generates project build files.
+// Command connectc initializes projects and generates build files.
 package main
 
 import (
@@ -10,12 +10,23 @@ import (
 	"github.com/urfave/cli/v3"
 )
 
-const makefile = `FLATC ?= flatc
+const makefile = `.DEFAULT_GOAL := build
+
+GO ?= go
+FLATC ?= flatc
 BIN_DIR ?= bin
 CONNECTC ?= connectc
 SCHEMAS := $(sort $(wildcard schema/*.fbs))
 
-.PHONY: schema bindings
+DAEMONS := $(sort $(patsubst %/main.go,%,$(wildcard *d/main.go)))
+
+.PHONY: build schema bindings
+build:
+	@set -e; for daemon in $(DAEMONS); do \
+		mkdir -p "$(BIN_DIR)"; \
+		$(GO) build -o "$(BIN_DIR)/$$daemon" "./$$daemon"; \
+	done
+
 schema:
 	@set -eu; test -n "$(SCHEMAS)" || { echo "No FlatBuffers schemas found in schema/" >&2; exit 1; }; \
 	compiler="$(FLATC)"; \
@@ -45,10 +56,10 @@ bindings: schema
 func main() {
 	os.Exit(cliapp.Run(&cli.Command{
 		Name:  "connectc",
-		Usage: "Generate project build files",
-		Commands: []*cli.Command{generateCommand(), {
+		Usage: "Initialize projects and generate build files",
+		Commands: []*cli.Command{initCommand(), generateCommand(), {
 			Name:  "makefile",
-			Usage: "Print a Makefile for generating project payload bindings",
+			Usage: "Print a Makefile for building daemons and generating bindings",
 			Action: func(_ context.Context, cmd *cli.Command) error {
 				if cmd.Args().Len() != 0 {
 					return fmt.Errorf("makefile takes no arguments")

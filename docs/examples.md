@@ -4,6 +4,51 @@ The [two-project walkthrough](../examples/README.md) shows how to run the
 example daemons and brokers, exercise local request/reply and pub/sub, and
 read Wi-Fi and motion data from a peer.
 
+## Start a project
+
+With Go and `connectc` on PATH, run:
+
+```sh
+connectc init example.com/robot ./robot
+cd robot
+```
+
+Omit the directory argument to initialize the current directory. The target
+must be empty. The command creates a Go module, a Makefile, a local broker
+configuration, and a Dining Philosophers example with three participants.
+`schema/forks.fbs` defines the typed acquire and release requests and the
+waiter's reply. Point the project at your Amarconnect checkout, generate the
+bindings, and build:
+
+```sh
+go mod edit -require=amarconnect@v0.0.0 -replace=amarconnect=/path/to/amarconnect
+make bindings
+go mod tidy
+make
+```
+
+From the generated project directory, run these in separate terminals, in order:
+
+```sh
+connectd --config project.toml
+./bin/waiterd
+./bin/philosopherd 1
+./bin/philosopherd 2
+./bin/philosopherd 3
+```
+
+Each philosopher thinks, asks the waiter for its two neighboring forks through
+`connectd`, eats when granted, and returns the forks. The waiter grants both
+forks atomically, which avoids deadlock from each philosopher holding one
+fork. A busy reply means neither fork was granted, so the philosopher pauses
+and asks again. The demo does not guarantee fairness. If a philosopher is
+killed while holding forks or a grant reply is lost, stop the demo processes
+and restart the waiter to reset the table.
+
+Add more daemons in direct child directories ending in `d`, each with a
+`main.go` entry point. Use `make build BIN_DIR=/path/to/output` to choose a
+different output directory.
+
 ## Project payload schemas
 
 From a project directory, run `connectc makefile > Makefile` to create a

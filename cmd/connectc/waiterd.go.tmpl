@@ -1,0 +1,67 @@
+package main
+
+import (
+	"context"
+	"log/slog"
+	"net"
+	"os"
+	"os/signal"
+	"sync"
+	"syscall"
+
+	"amarconnect"
+	dining "{{MODULE}}/gen/dining"
+)
+
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := serve(ctx); err != nil {
+		slog.Error("waiter stopped", "error", err)
+		os.Exit(1)
+	}
+}
+
+func serve(ctx context.Context) error {
+	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: "/tmp/amarconnect-waiterd.sock", Net: "unix"})
+	if err != nil {
+		return err
+	}
+	defer listener.Close()
+
+	var table table
+	return amarconnect.Serve(ctx, listener, func(ctx context.Context, msg amarconnect.Message, reply func(amarconnect.Message) error) error {
+		return HandleForks(ctx, msg, reply, table.handle)
+	})
+}
+
+type table struct {
+	mu     sync.Mutex
+	owners [3]uint8 // Zero means the fork is free.
+}
+
+func (t *table) handle(_ context.Context, req *dining.ForkRequestT) (*dining.ForkReplyT, error) {
+	id := req.Philosopher
+	if id < 1 || id > 3 {
+		return nil, &amarconnect.ReplyError{Code: amarconnect.ErrorCodeInvalidArgument, Message: "philosopher must be 1, 2, or 3"}
+	}
+	left, right := id-1, id%3
+
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	switch req.Action {
+	case dining.ActionAcquire:
+		if t.owners[left] != 0 || t.owners[right] != 0 {
+			return &dining.ForkReplyT{}, nil
+		}
+		t.owners[left], t.owners[right] = id, id
+	case dining.ActionRelease:
+		if t.owners[left] != id || t.owners[right] != id {
+			return nil, &amarconnect.ReplyError{Code: amarconnect.ErrorCodeInvalidArgument, Message: "philosopher does not hold both forks"}
+		}
+		t.owners[left], t.owners[right] = 0, 0
+	default:
+		return nil, &amarconnect.ReplyError{Code: amarconnect.ErrorCodeInvalidArgument, Message: "unknown fork action"}
+	}
+	return &dining.ForkReplyT{Granted: true}, nil
+}
