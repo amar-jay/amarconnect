@@ -18,8 +18,12 @@ and subsequent updates with bounded buffering. Clients can query the latest
 value separately.
 
 Run `make schema` after changing the schema. The checked-in Go bindings were
-generated with flatc 23.5.26. Use `make schema FLATC=/path/to/flatc` to select
-a compiler. Normal builds use the generated bindings directly.
+generated with flatc 23.5.26. On Linux x86-64, if flatc is missing, `make schema` downloads
+the pinned [FlatBuffers release](https://github.com/google/flatbuffers/releases/tag/v23.5.26),
+verifies its SHA-256 checksum, and installs the compiler into `bin/`.
+The download uses `curl`, `unzip`, and `sha256sum`. Use
+`make schema FLATC=/path/to/flatc` to select a compiler.
+Normal builds use the generated bindings directly.
 
 The gRPC and FlatBuffers wire formats are incompatible. Upgrade the daemon,
 clients, and service providers together.
