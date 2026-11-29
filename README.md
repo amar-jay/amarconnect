@@ -2,6 +2,30 @@
 
 A Go library with executable commands. Requires Go 1.26 or later.
 
+Amarconnect aims to be a template for robotics projects in which each device
+operates independently, with Linux services managing GPS, motion sensors, Wi-Fi,
+cameras, and other capabilities. Services exchange information locally through
+the device's shared `connectd`, which also manages secure TCP connections to
+other devices' `connectd` instances; a gateway controls what crosses device
+boundaries so each remote device receives only information it is authorized to
+access. Local services keep working when the network is unavailable. Different
+information needs different communication patterns, including request/reply and
+publish/subscribe, taking inspiration from the ZeroMQ Guide without using a
+ZeroMQ library: transient motion readings can be dropped because newer readings
+replace them; state such as Wi-Fi status needs a way to query the current value
+and catch up after a missed update, even if nothing changes again; and commands
+need replies describing their outcomes, with a missing reply leaving the outcome
+unknown rather than proving failure. High-throughput payloads such as video are
+outside the current scope. This is the intended architecture; the current
+implementation is a minimal local gRPC `Hello` service.
+
+Possible future directions include Tailscale/tailcat for IoT-style device
+connectivity and QUIC for high-throughput data such as video. These are hypotheses
+to evaluate, not chosen dependencies or committed architecture. References for
+that exploration include the IETF [Media over QUIC (MoQ) work](https://datatracker.ietf.org/wg/moq/documents/)
+and [RTP over QUIC (RoQ) draft](https://datatracker.ietf.org/doc/draft-ietf-avtcore-rtp-over-quic/).
+High-throughput transport remains out of scope for the current implementation.
+
 ## Development
 
 ```sh
