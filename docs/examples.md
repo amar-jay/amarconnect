@@ -37,6 +37,9 @@ connectd --config project.toml
 ./bin/philosopherd 3
 ```
 
+The daemons read their endpoints from `project.toml`. Philosophers connect to
+`socket`, and the waiter listens on the path under `[services].waiter`.
+
 Each philosopher thinks, asks the waiter for its two neighboring forks through
 `connectd`, eats when granted, and returns the forks. The waiter grants both
 forks atomically, which avoids deadlock from each philosopher holding one

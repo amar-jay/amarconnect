@@ -10,6 +10,7 @@ import (
 	"syscall"
 	"time"
 
+	"amarconnect"
 	dining "{{MODULE}}/gen/dining"
 )
 
@@ -32,6 +33,10 @@ func main() {
 }
 
 func dine(ctx context.Context, id int) error {
+	sockets, err := amarconnect.LoadProjectSockets("project.toml")
+	if err != nil {
+		return err
+	}
 	log := slog.With("philosopher", id)
 	for ctx.Err() == nil {
 		log.Info("thinking")
@@ -39,7 +44,7 @@ func dine(ctx context.Context, id int) error {
 			return nil
 		}
 		for ctx.Err() == nil {
-			granted, err := forks(context.WithoutCancel(ctx), id, dining.ActionAcquire)
+			granted, err := forks(context.WithoutCancel(ctx), sockets.Socket, id, dining.ActionAcquire)
 			if err != nil {
 				return fmt.Errorf("acquire forks: %w", err)
 			}
@@ -50,7 +55,7 @@ func dine(ctx context.Context, id int) error {
 			log.Info("eating")
 			pause(ctx, 500*time.Millisecond)
 			// Return the forks even if shutdown interrupted the meal.
-			if _, err := forks(context.WithoutCancel(ctx), id, dining.ActionRelease); err != nil {
+			if _, err := forks(context.WithoutCancel(ctx), sockets.Socket, id, dining.ActionRelease); err != nil {
 				return fmt.Errorf("release forks: %w", err)
 			}
 			log.Info("returned forks")
@@ -60,10 +65,10 @@ func dine(ctx context.Context, id int) error {
 	return nil
 }
 
-func forks(ctx context.Context, id int, action dining.Action) (bool, error) {
+func forks(ctx context.Context, socket string, id int, action dining.Action) (bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
-	reply, err := Forks(ctx, "/tmp/amarconnect.sock", &dining.ForkRequestT{
+	reply, err := Forks(ctx, socket, &dining.ForkRequestT{
 		Philosopher: uint8(id), Action: action,
 	})
 	return err == nil && reply.Granted, err

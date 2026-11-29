@@ -7,11 +7,11 @@ import (
 )
 
 type StatusT struct {
-	WifiEnabled bool `json:"wifi_enabled"`
-	MotionAtUnixNanos int64 `json:"motion_at_unix_nanos"`
-	AccelerationX float64 `json:"acceleration_x"`
-	AccelerationY float64 `json:"acceleration_y"`
-	AccelerationZ float64 `json:"acceleration_z"`
+	WifiEnabled       bool    `json:"wifi_enabled"`
+	MotionAtUnixNanos int64   `json:"motion_at_unix_nanos"`
+	AccelerationX     float64 `json:"acceleration_x"`
+	AccelerationY     float64 `json:"acceleration_y"`
+	AccelerationZ     float64 `json:"acceleration_z"`
 }
 
 func (t *StatusT) Pack(builder *flatbuffers.Builder) flatbuffers.UOffsetT {

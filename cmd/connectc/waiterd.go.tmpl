@@ -23,7 +23,15 @@ func main() {
 }
 
 func serve(ctx context.Context) error {
-	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: "/tmp/amarconnect-waiterd.sock", Net: "unix"})
+	sockets, err := amarconnect.LoadProjectSockets("project.toml")
+	if err != nil {
+		return err
+	}
+	path, err := sockets.ServiceSocket("waiter")
+	if err != nil {
+		return err
+	}
+	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
 	if err != nil {
 		return err
 	}
