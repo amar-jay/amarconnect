@@ -91,3 +91,16 @@ read and write. Services use bindings generated from the same schema and
 check the expected type before decoding. The identifier check alone does
 not validate the entire application payload. Clients sending older untyped
 payloads need to upgrade with the daemon.
+
+### Service-owned state
+
+Services can run `amarconnect.PublishState` with a snapshot callback, a
+refresh interval, and an optional channel of change notifications. The helper
+publishes typed snapshots at startup and refreshes the topic even when the
+state is unchanged. If the broker restarts, the next successful refresh
+restores the retained topic value. Subscribers may receive duplicate
+snapshots. Services can also expose a request/reply operation for the
+authoritative current state.
+
+Until the owner can publish again, a restarted broker has no value for that
+topic. The helper adds no persistence.
