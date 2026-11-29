@@ -1,0 +1,15 @@
+socket = "/tmp/amarconnect-b.sock"
+
+[services]
+wifi = "/tmp/amarconnect-b-wifid.sock"
+
+[network]
+listen = "127.0.0.1:17443"
+certificate = "../tls/device-b.pem"
+private_key = "../tls/device-b.key"
+ca = "../tls/ca.pem"
+
+[network.peers.device-a]
+identity = "device-a.amarconnect.test"
+allow_calls = ["wifi/status"]
+allow_topics = ["motion.acceleration"]

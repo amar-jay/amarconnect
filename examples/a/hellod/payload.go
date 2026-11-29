@@ -4,7 +4,7 @@ import (
 	"fmt"
 
 	transport "amarconnect"
-	"amarconnect/example/gen/demo"
+	"amarconnect/examples/a/gen/demo"
 	flatbuffers "github.com/google/flatbuffers/go"
 )
 

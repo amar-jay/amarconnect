@@ -9,7 +9,7 @@ import (
 	"time"
 
 	transport "amarconnect"
-	"amarconnect/example/gen/motion"
+	"amarconnect/examples/b/gen/motion"
 	"amarconnect/internal/cliapp"
 	"github.com/urfave/cli/v3"
 )
@@ -17,7 +17,7 @@ import (
 func main() {
 	os.Exit(cliapp.Run(&cli.Command{
 		Name:  "motiond",
-		Flags: []cli.Flag{&cli.StringFlag{Name: "socket", Value: "/tmp/connectd.sock"}},
+		Flags: []cli.Flag{&cli.StringFlag{Name: "socket", Value: "/tmp/amarconnect-b.sock"}},
 		Commands: []*cli.Command{
 			{Name: "publish", Usage: "Simulate a stationary accelerometer", Action: run},
 			{Name: "watch", Usage: "Print accelerometer readings", Action: run},

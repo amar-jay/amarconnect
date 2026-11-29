@@ -1,0 +1,19 @@
+socket = "/tmp/amarconnect-a.sock"
+
+[services]
+hello = "/tmp/amarconnect-a-hellod.sock"
+
+[network]
+certificate = "../tls/device-a.pem"
+private_key = "../tls/device-a.key"
+ca = "../tls/ca.pem"
+
+[network.peers.device-b]
+address = "127.0.0.1:17443"
+identity = "device-b.amarconnect.test"
+
+[service_aliases.wifi]
+peer = "device-b"
+
+[topic_aliases."motion.acceleration"]
+peer = "device-b"

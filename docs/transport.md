@@ -66,7 +66,7 @@ The broker meters publication ingress and subscription output in framed bytes,
 including the four-byte length header. Defaults are 4 MiB/s ingress, 4 MiB/s
 aggregate fan-out, and 1 MiB/s per subscriber. Each budget can burst by 128 KiB.
 Set `publish_rate`, `fanout_rate`, `subscriber_rate`, and `burst` under
-`[pubsub]` in the [TOML config](../example/project.toml). Rates are positive bytes per second. The common burst must be
+`[pubsub]` in the [TOML config](../examples/b/project.toml). Rates are positive bytes per second. The common burst must be
 at least 67,584 bytes so a maximum-size publication reply can fit.
 
 Ingress frames that exceed the available budget receive `RateLimited` before

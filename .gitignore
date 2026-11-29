@@ -7,4 +7,3 @@ coverage/
 # Local workspace configuration
 go.work
 go.work.sum
-/example/bin/

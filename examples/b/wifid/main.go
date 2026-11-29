@@ -10,7 +10,7 @@ import (
 	"time"
 
 	transport "amarconnect"
-	"amarconnect/example/gen/demo"
+	"amarconnect/examples/b/gen/demo"
 	"amarconnect/internal/cliapp"
 	"github.com/urfave/cli/v3"
 )
@@ -56,10 +56,10 @@ func main() {
 	os.Exit(cliapp.Run(&cli.Command{
 		Name: "wifid",
 		Commands: []*cli.Command{
-			{Name: "serve", Flags: []cli.Flag{socketFlag("/tmp/amarconnect-wifid.sock")}, Action: serve},
-			{Name: "status", Flags: []cli.Flag{socketFlag("/tmp/connectd.sock")}, Action: call},
-			{Name: "enable", Flags: []cli.Flag{socketFlag("/tmp/connectd.sock")}, Action: call},
-			{Name: "disable", Flags: []cli.Flag{socketFlag("/tmp/connectd.sock")}, Action: call},
+			{Name: "serve", Flags: []cli.Flag{socketFlag("/tmp/amarconnect-b-wifid.sock")}, Action: serve},
+			{Name: "status", Flags: []cli.Flag{socketFlag("/tmp/amarconnect-b.sock")}, Action: call},
+			{Name: "enable", Flags: []cli.Flag{socketFlag("/tmp/amarconnect-b.sock")}, Action: call},
+			{Name: "disable", Flags: []cli.Flag{socketFlag("/tmp/amarconnect-b.sock")}, Action: call},
 		},
 	}, os.Args))
 }

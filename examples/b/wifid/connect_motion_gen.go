@@ -4,7 +4,7 @@ package main
 
 import (
 	transport "amarconnect"
-	payload "amarconnect/example/gen/motion"
+	payload "amarconnect/examples/b/gen/motion"
 	"context"
 	flatbuffers "github.com/google/flatbuffers/go"
 )

@@ -11,8 +11,8 @@ import (
 	"time"
 
 	transport "amarconnect"
-	demotypes "amarconnect/example/gen/demo"
-	"amarconnect/example/gen/device"
+	demotypes "amarconnect/examples/a/gen/demo"
+	"amarconnect/examples/a/gen/device"
 	"amarconnect/internal/cliapp"
 	flatbuffers "github.com/google/flatbuffers/go"
 	"github.com/urfave/cli/v3"
@@ -22,9 +22,9 @@ func main() {
 	os.Exit(cliapp.Run(&cli.Command{
 		Name: "hellod",
 		Commands: []*cli.Command{
-			{Name: "serve", Flags: []cli.Flag{&cli.StringFlag{Name: "socket", Value: "/tmp/amarconnect-hellod.sock"}, &cli.StringFlag{Name: "broker", Value: "/tmp/connectd.sock", Usage: "connectd socket for downstream calls"}}, Action: serve},
-			{Name: "status", Usage: "Read Wi-Fi and motion state through hellod", Flags: []cli.Flag{&cli.StringFlag{Name: "socket", Value: "/tmp/connectd.sock"}}, Action: status},
-			{Name: "demo", Flags: []cli.Flag{&cli.StringFlag{Name: "socket", Value: "/tmp/connectd.sock"}}, Action: runDemo},
+			{Name: "serve", Flags: []cli.Flag{&cli.StringFlag{Name: "socket", Value: "/tmp/amarconnect-a-hellod.sock"}, &cli.StringFlag{Name: "broker", Value: "/tmp/amarconnect-a.sock", Usage: "connectd socket for downstream calls"}}, Action: serve},
+			{Name: "status", Usage: "Read Wi-Fi and motion state through hellod", Flags: []cli.Flag{&cli.StringFlag{Name: "socket", Value: "/tmp/amarconnect-a.sock"}}, Action: status},
+			{Name: "demo", Flags: []cli.Flag{&cli.StringFlag{Name: "socket", Value: "/tmp/amarconnect-a.sock"}}, Action: runDemo},
 		},
 	}, os.Args))
 }

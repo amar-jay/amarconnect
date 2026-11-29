@@ -4,7 +4,7 @@ package main
 
 import (
 	transport "amarconnect"
-	payload "amarconnect/example/gen/demo"
+	payload "amarconnect/examples/a/gen/demo"
 	"context"
 )
 
