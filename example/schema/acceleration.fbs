@@ -1,6 +1,9 @@
 namespace motion;
 
-table Acceleration {
+attribute "connect_name";
+attribute "connect_topic";
+
+table Acceleration (connect_name: "Motion", connect_topic: "motion.acceleration") {
   at_unix_nanos:long;
   x_meters_per_second_squared:double;
   y_meters_per_second_squared:double;

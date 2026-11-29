@@ -1,0 +1,68 @@
+package amarconnect
+
+import (
+	"context"
+	"io"
+	"net"
+
+	"amarconnect/api/frame"
+	"amarconnect/internal/transport"
+)
+
+// Message is the envelope used by generated messaging bindings.
+type Message = transport.Message
+
+// ReplyError carries a machine-readable messaging error.
+type ReplyError = transport.ReplyError
+
+func ValidatePayloadType(payload []byte, kind string) error {
+	return transport.ValidatePayloadType(payload, kind)
+}
+
+func Exchange(ctx context.Context, socket string, msg Message) (Message, error) {
+	return transport.Exchange(ctx, socket, msg)
+}
+
+func Open(ctx context.Context, socket string, msg Message) (net.Conn, func(), error) {
+	return transport.Open(ctx, socket, msg)
+}
+
+func Reply(r io.Reader) (Message, error) { return transport.Reply(r) }
+
+func Serve(ctx context.Context, listener net.Listener, handle func(context.Context, Message, func(Message) error) error) error {
+	return transport.Serve(ctx, listener, handle)
+}
+
+// Kind identifies an envelope operation.
+type Kind = frame.Kind
+
+// ErrorCode identifies a messaging failure.
+type ErrorCode = frame.ErrorCode
+
+const (
+	KindUnknown                = frame.KindUnknown
+	KindCall                   = frame.KindCall
+	KindPublish                = frame.KindPublish
+	KindSubscribe              = frame.KindSubscribe
+	KindLatest                 = frame.KindLatest
+	KindHandle                 = frame.KindHandle
+	KindReply                  = frame.KindReply
+	ErrorCodeNone              = frame.ErrorCodeNone
+	ErrorCodeInvalidArgument   = frame.ErrorCodeInvalidArgument
+	ErrorCodeNotFound          = frame.ErrorCodeNotFound
+	ErrorCodeUnavailable       = frame.ErrorCodeUnavailable
+	ErrorCodeDeadlineExceeded  = frame.ErrorCodeDeadlineExceeded
+	ErrorCodeResourceExhausted = frame.ErrorCodeResourceExhausted
+	ErrorCodeInternal          = frame.ErrorCodeInternal
+	ErrorCodeCanceled          = frame.ErrorCodeCanceled
+	ErrorCodeUnsupported       = frame.ErrorCodeUnsupported
+	ErrorCodeRateLimited       = frame.ErrorCodeRateLimited
+)
+
+// CodeOf returns the messaging code for an error.
+func CodeOf(err error) ErrorCode { return transport.ErrorCode(err) }
+
+// RetryUnavailable retries a read or subscription after a connection loss.
+func RetryUnavailable(ctx context.Context, attempt func(progress func()) error) error {
+	return transport.RetryUnavailable(ctx, attempt)
+}

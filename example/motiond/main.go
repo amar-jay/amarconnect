@@ -8,10 +8,9 @@ import (
 	"os"
 	"time"
 
-	"amarconnect/api/frame"
+	transport "amarconnect"
 	"amarconnect/example/gen/motion"
 	"amarconnect/internal/cliapp"
-	"amarconnect/internal/transport"
 	"github.com/urfave/cli/v3"
 )
 
@@ -51,9 +50,9 @@ func publish(ctx context.Context, socket string) error {
 			noise := func() float64 { return rand.NormFloat64() * 0.03 }
 			sample := motion.AccelerationT{AtUnixNanos: at.UnixNano(), XMetersPerSecondSquared: noise(), YMetersPerSecondSquared: noise(), ZMetersPerSecondSquared: 9.81 + noise()}
 			callCtx, cancel := context.WithTimeout(ctx, time.Second)
-			_, err := transport.Exchange(callCtx, socket, transport.Message{Kind: frame.KindPublish, Topic: motionTopic, Payload: encodeMotion(&sample), PayloadType: motionType})
+			err := PublishMotion(callCtx, socket, &sample)
 			cancel()
-			if err != nil && transport.ErrorCode(err) != frame.ErrorCodeUnavailable && transport.ErrorCode(err) != frame.ErrorCodeDeadlineExceeded && transport.ErrorCode(err) != frame.ErrorCodeRateLimited {
+			if err != nil && transport.CodeOf(err) != transport.ErrorCodeUnavailable && transport.CodeOf(err) != transport.ErrorCodeDeadlineExceeded && transport.CodeOf(err) != transport.ErrorCodeRateLimited {
 				return err
 			}
 		}
@@ -62,17 +61,13 @@ func publish(ctx context.Context, socket string) error {
 
 func watch(ctx context.Context, cmd *cli.Command) error {
 	return transport.RetryUnavailable(ctx, func(progress func()) error {
-		stream, closeConn, err := transport.Open(ctx, cmd.String("socket"), transport.Message{Kind: frame.KindSubscribe, Topic: motionTopic})
+		receive, closeConn, err := SubscribeMotion(ctx, cmd.String("socket"))
 		if err != nil {
 			return err
 		}
 		defer closeConn()
 		for {
-			sample, err := transport.Reply(stream)
-			if err != nil {
-				return err
-			}
-			value, err := decodeMotion(sample.Payload)
+			value, err := receive()
 			if err != nil {
 				return err
 			}

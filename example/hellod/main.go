@@ -10,12 +10,10 @@ import (
 	"strings"
 	"time"
 
-	"amarconnect/api/frame"
+	transport "amarconnect"
 	demotypes "amarconnect/example/gen/demo"
 	"amarconnect/example/gen/device"
-	motiontypes "amarconnect/example/gen/motion"
 	"amarconnect/internal/cliapp"
-	"amarconnect/internal/transport"
 	flatbuffers "github.com/google/flatbuffers/go"
 	"github.com/urfave/cli/v3"
 )
@@ -38,8 +36,8 @@ func serve(ctx context.Context, cmd *cli.Command) error {
 	}
 	defer listener.Close()
 	return transport.Serve(ctx, listener, func(ctx context.Context, req transport.Message, send func(transport.Message) error) error {
-		if req.Kind != frame.KindHandle {
-			return &transport.ReplyError{Code: frame.ErrorCodeInvalidArgument, Message: "expected a service request"}
+		if req.Kind != transport.KindHandle {
+			return &transport.ReplyError{Code: transport.ErrorCodeInvalidArgument, Message: "expected a service request"}
 		}
 		switch req.Operation {
 		case "hello":
@@ -51,33 +49,23 @@ func serve(ctx context.Context, cmd *cli.Command) error {
 		case "status":
 			return statusReply(ctx, cmd.String("broker"), send)
 		default:
-			return &transport.ReplyError{Code: frame.ErrorCodeUnsupported, Message: "unknown hello operation"}
+			return &transport.ReplyError{Code: transport.ErrorCodeUnsupported, Message: "unknown hello operation"}
 		}
 	})
 }
 
 func statusReply(ctx context.Context, broker string, send func(transport.Message) error) error {
-	wifi, err := transport.Exchange(ctx, broker, transport.Message{Kind: frame.KindCall, Service: "wifi", Operation: "status"})
+	wifi, err := WifiStatus(ctx, broker)
 	if err != nil {
 		return fmt.Errorf("Wi-Fi status: %w", err)
 	}
-	latest, err := transport.Exchange(ctx, broker, transport.Message{Kind: frame.KindLatest, Topic: "motion.acceleration"})
+	motion, err := LatestMotion(ctx, broker)
 	if err != nil {
 		return fmt.Errorf("latest motion sample: %w", err)
 	}
-	wifiState, err := DecodeWifiState(wifi)
-	if err != nil {
-		return err
-	}
-	motion, err := decode(latest, motiontypes.AccelerationIdentifier, func(data []byte) (*motiontypes.AccelerationT, bool) {
-		return motiontypes.GetRootAsAcceleration(data, 0).UnPack(), true
-	})
-	if err != nil {
-		return err
-	}
 	b := flatbuffers.NewBuilder(64)
 	status := &device.StatusT{
-		WifiEnabled:       wifiState,
+		WifiEnabled:       wifi.Enabled,
 		MotionAtUnixNanos: motion.AtUnixNanos,
 		AccelerationX:     motion.XMetersPerSecondSquared,
 		AccelerationY:     motion.YMetersPerSecondSquared,
@@ -88,7 +76,7 @@ func statusReply(ctx context.Context, broker string, send func(transport.Message
 }
 
 func status(ctx context.Context, cmd *cli.Command) error {
-	reply, err := transport.Exchange(ctx, cmd.String("socket"), transport.Message{Kind: frame.KindCall, Service: "hello", Operation: "status"})
+	reply, err := transport.Exchange(ctx, cmd.String("socket"), transport.Message{Kind: transport.KindCall, Service: "hello", Operation: "status"})
 	if err != nil {
 		return err
 	}
@@ -100,7 +88,7 @@ func runDemo(ctx context.Context, cmd *cli.Command) error {
 	defer cancel()
 	socket := cmd.String("socket")
 	request := GreetingRequest("robot")
-	request.Kind, request.Service, request.Operation = frame.KindCall, "hello", "hello"
+	request.Kind, request.Service, request.Operation = transport.KindCall, "hello", "hello"
 	reply, err := transport.Exchange(ctx, socket, request)
 	if err != nil {
 		return err
@@ -115,14 +103,14 @@ func runDemo(ctx context.Context, cmd *cli.Command) error {
 	const topic = "hello.status"
 	publish := func(value demotypes.Stage) error {
 		publication := Stage(value)
-		publication.Kind, publication.Topic = frame.KindPublish, topic
+		publication.Kind, publication.Topic = transport.KindPublish, topic
 		_, err := transport.Exchange(ctx, socket, publication)
 		return err
 	}
 	if err := publish(demotypes.StageReady); err != nil {
 		return err
 	}
-	stream, closeConn, err := transport.Open(ctx, socket, transport.Message{Kind: frame.KindSubscribe, Topic: topic})
+	stream, closeConn, err := transport.Open(ctx, socket, transport.Message{Kind: transport.KindSubscribe, Topic: topic})
 	if err != nil {
 		return err
 	}
@@ -144,7 +132,7 @@ func runDemo(ctx context.Context, cmd *cli.Command) error {
 	if err := printStage(cmd, "update: ", update); err != nil {
 		return err
 	}
-	latest, err := transport.Exchange(ctx, socket, transport.Message{Kind: frame.KindLatest, Topic: topic})
+	latest, err := transport.Exchange(ctx, socket, transport.Message{Kind: transport.KindLatest, Topic: topic})
 	if err != nil {
 		return err
 	}

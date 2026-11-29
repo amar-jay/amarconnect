@@ -12,9 +12,10 @@ import (
 
 const makefile = `FLATC ?= flatc
 BIN_DIR ?= bin
+CONNECTC ?= connectc
 SCHEMAS := $(sort $(wildcard schema/*.fbs))
 
-.PHONY: schema
+.PHONY: schema bindings
 schema:
 	@set -eu; test -n "$(SCHEMAS)" || { echo "No FlatBuffers schemas found in schema/" >&2; exit 1; }; \
 	compiler="$(FLATC)"; \
@@ -37,13 +38,15 @@ schema:
 		fi; \
 	fi; \
 	"$$compiler" --go --gen-object-api -o gen $(SCHEMAS)
+bindings: schema
+	$(CONNECTC) generate
 `
 
 func main() {
 	os.Exit(cliapp.Run(&cli.Command{
 		Name:  "connectc",
 		Usage: "Generate project build files",
-		Commands: []*cli.Command{{
+		Commands: []*cli.Command{generateCommand(), {
 			Name:  "makefile",
 			Usage: "Print a Makefile for generating project payload bindings",
 			Action: func(_ context.Context, cmd *cli.Command) error {

@@ -1,6 +1,9 @@
 namespace demo;
 
-table WifiState {
+attribute "connect_name";
+attribute "connect_call";
+
+table WifiState (connect_name: "WifiStatus", connect_call: "wifi.status") {
   enabled:bool;
 }
 

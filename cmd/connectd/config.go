@@ -10,6 +10,7 @@ import (
 )
 
 type config struct {
+	Codegen  map[string]any    `toml:"codegen"`
 	Socket   string            `toml:"socket"`
 	Services map[string]string `toml:"services"`
 	PubSub   struct {

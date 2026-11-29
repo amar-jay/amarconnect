@@ -1,8 +1,9 @@
 FLATC ?= flatc
 BIN_DIR ?= bin
+CONNECTC ?= connectc
 SCHEMAS := $(sort $(wildcard schema/*.fbs))
 
-.PHONY: schema
+.PHONY: schema bindings
 schema:
 	@set -eu; test -n "$(SCHEMAS)" || { echo "No FlatBuffers schemas found in schema/" >&2; exit 1; }; \
 	compiler="$(FLATC)"; \
@@ -25,3 +26,5 @@ schema:
 		fi; \
 	fi; \
 	"$$compiler" --go --gen-object-api -o gen $(SCHEMAS)
+bindings: schema
+	$(CONNECTC) generate

@@ -3,9 +3,8 @@ package main
 import (
 	"fmt"
 
-	"amarconnect/api/frame"
+	transport "amarconnect"
 	"amarconnect/example/gen/demo"
-	"amarconnect/internal/transport"
 	flatbuffers "github.com/google/flatbuffers/go"
 )
 
@@ -15,7 +14,7 @@ func finish(b *flatbuffers.Builder, root flatbuffers.UOffsetT, kind string) tran
 }
 
 func decode[T any](msg transport.Message, kind string, read func([]byte) (T, bool)) (value T, err error) {
-	invalid := &transport.ReplyError{Code: frame.ErrorCodeInvalidArgument, Message: fmt.Sprintf("expected a valid %s payload", kind)}
+	invalid := &transport.ReplyError{Code: transport.ErrorCodeInvalidArgument, Message: fmt.Sprintf("expected a valid %s payload", kind)}
 	if msg.PayloadType != kind || transport.ValidatePayloadType(msg.Payload, kind) != nil {
 		return value, invalid
 	}
@@ -54,12 +53,6 @@ func DecodeGreetingReply(msg transport.Message) (string, error) {
 	return decode(msg, demo.GreetingReplyIdentifier, func(data []byte) (string, bool) {
 		greeting := demo.GetRootAsGreetingReply(data, 0).Greeting()
 		return string(greeting), greeting != nil
-	})
-}
-
-func DecodeWifiState(msg transport.Message) (bool, error) {
-	return decode(msg, demo.WifiStateIdentifier, func(data []byte) (bool, bool) {
-		return demo.GetRootAsWifiState(data, 0).Enabled(), true
 	})
 }
 

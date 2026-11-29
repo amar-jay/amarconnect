@@ -6,7 +6,7 @@ Run these in separate terminals from the repository root:
 
 ```sh
 go run ./example/hellod serve
-make build && ./bin/connectd --config example/connectd.toml
+make build && ./bin/connectd --config example/project.toml
 go run ./example/hellod demo
 ```
 
@@ -31,7 +31,7 @@ Start `connectd` with the Wi-Fi route configured:
 
 ```sh
 make build
-./bin/connectd --config example/connectd.toml
+./bin/connectd --config example/project.toml
 ```
 
 Run the motion publisher and watcher in separate terminals:
@@ -76,7 +76,7 @@ payload bytes and their type identifiers.
 
 ## Daemon-to-daemon status
 
-Start `connectd` with `example/connectd.toml`, then run these in separate
+Start `connectd` with `example/project.toml`, then run these in separate
 terminals:
 
 ```sh
@@ -99,3 +99,42 @@ and their `Pack` and `UnPack` methods. The motion watcher and status command
 print JSON using the generated fields, including timestamps in Unix
 nanoseconds. Each daemon still checks the expected payload identifier at
 its decode boundary.
+
+## Typed messaging generation
+
+Add a `connect_name` and either `connect_call` or `connect_topic` attribute
+to a namespaced FlatBuffers root table. For example, the Wi-Fi schema declares
+`connect_name: "WifiStatus", connect_call: "wifi.status"`. The motion schema
+uses `connect_topic: "motion.acceleration"`. After building `connectc`, run:
+
+```sh
+make -C example bindings CONNECTC=../bin/connectc
+```
+
+The generator finds schemas in `schema/`, resolves their generated Go packages
+under `gen/` using the nearest `go.mod`, and writes bindings beside each direct
+child daemon directory ending in `d` that has a `main.go`. It adds a handler
+adapter in the matching provider directory, such as `wifid/` for the `wifi`
+service. Calls have no request body and a typed reply. Topics have one payload
+type and generate publish, subscribe, and latest-value helpers.
+
+Run `connectc generate` from the project directory when FlatBuffers bindings
+already exist. Use `--config path/to/project.toml` to select a config and project
+directory. An explicit `[[codegen.targets]]` list replaces discovery. For
+example, to generate only a Wi-Fi client in `hellod/`, include:
+
+```toml
+[[codegen.targets]]
+directory = "hellod"
+package = "main"
+
+[[codegen.targets.bindings]]
+name = "WifiStatus"
+import = "amarconnect/example/gen/demo"
+type = "WifiState"
+service = "wifi"
+operation = "status"
+```
+
+A target can set `handler = true` on a call binding or replace `service` and
+`operation` with `topic` for a topic binding.

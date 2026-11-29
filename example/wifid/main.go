@@ -9,9 +9,9 @@ import (
 	"sync"
 	"time"
 
-	"amarconnect/api/frame"
+	transport "amarconnect"
+	"amarconnect/example/gen/demo"
 	"amarconnect/internal/cliapp"
-	"amarconnect/internal/transport"
 	"github.com/urfave/cli/v3"
 )
 
@@ -20,26 +20,36 @@ type provider struct {
 	enabled bool
 }
 
-func (p *provider) Handle(_ context.Context, req transport.Message, send func(transport.Message) error) error {
-	p.mu.Lock()
-
-	if req.Kind != frame.KindHandle {
-		p.mu.Unlock()
-		return &transport.ReplyError{Code: frame.ErrorCodeInvalidArgument, Message: "expected a service request"}
+func (p *provider) Handle(ctx context.Context, req transport.Message, send func(transport.Message) error) error {
+	if req.Kind != transport.KindHandle {
+		return &transport.ReplyError{Code: transport.ErrorCodeInvalidArgument, Message: "expected a service request"}
 	}
+	if req.Operation == operationWifiStatus {
+		return HandleWifiStatus(ctx, req, send, p.status)
+	}
+	p.mu.Lock()
 	switch req.Operation {
-	case "status":
 	case "enable":
 		p.enabled = true
 	case "disable":
 		p.enabled = false
 	default:
 		p.mu.Unlock()
-		return &transport.ReplyError{Code: frame.ErrorCodeUnsupported, Message: "unknown Wi-Fi operation"}
+		return &transport.ReplyError{Code: transport.ErrorCodeUnsupported, Message: "unknown Wi-Fi operation"}
 	}
 	enabled := p.enabled
 	p.mu.Unlock()
-	return send(WifiState(enabled))
+	reply, err := encodeWifiStatus(&demo.WifiStateT{Enabled: enabled})
+	if err != nil {
+		return err
+	}
+	return send(reply)
+}
+
+func (p *provider) status(_ context.Context) (*demo.WifiStateT, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return &demo.WifiStateT{Enabled: p.enabled}, nil
 }
 
 func main() {
@@ -71,15 +81,25 @@ func call(ctx context.Context, cmd *cli.Command) error {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	attempt := func(_ func()) error {
-		reply, err := transport.Exchange(ctx, cmd.String("socket"), transport.Message{
-			Kind: frame.KindCall, Service: "wifi", Operation: cmd.Name,
-		})
-		if err != nil {
-			return err
-		}
-		enabled, err := DecodeWifiState(reply)
-		if err != nil {
-			return err
+		var enabled bool
+		if cmd.Name == operationWifiStatus {
+			state, err := WifiStatus(ctx, cmd.String("socket"))
+			if err != nil {
+				return err
+			}
+			enabled = state.Enabled
+		} else {
+			reply, err := transport.Exchange(ctx, cmd.String("socket"), transport.Message{
+				Kind: transport.KindCall, Service: "wifi", Operation: cmd.Name,
+			})
+			if err != nil {
+				return err
+			}
+			state, err := decodeWifiStatus(reply)
+			if err != nil {
+				return err
+			}
+			enabled = state.Enabled
 		}
 		value := "disabled"
 		if enabled {
