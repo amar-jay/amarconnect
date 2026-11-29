@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"syscall"
 	"time"
 
 	"amarconnect/api/frame"
@@ -15,9 +16,10 @@ import (
 )
 
 const (
-	maxFrame        = 4 << 20
-	frameTimeout    = 5 * time.Second
-	exchangeTimeout = 6 * time.Second
+	maxFrame         = 4 << 20
+	frameTimeout     = 5 * time.Second
+	exchangeTimeout  = 6 * time.Second
+	acceptRetryDelay = 250 * time.Millisecond
 )
 
 // PeerHandler receives requests tagged with the authenticated peer name.
@@ -246,7 +248,18 @@ func Serve(ctx context.Context, listener net.Listener, handle func(context.Conte
 			if ctx.Err() != nil {
 				return nil
 			}
-			return err
+			if !errors.Is(err, syscall.EMFILE) && !errors.Is(err, syscall.ENFILE) {
+				return err
+			}
+
+			timer := time.NewTimer(acceptRetryDelay)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return nil
+			case <-timer.C:
+				continue
+			}
 		}
 		go serveConn(ctx, conn, handle)
 	}
