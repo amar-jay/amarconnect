@@ -1,4 +1,4 @@
-// Command wifi demonstrates querying state from a simulated Wi-Fi provider.
+// Command wifid demonstrates querying state from a simulated Wi-Fi provider.
 package main
 
 import (
@@ -47,9 +47,9 @@ func (p *provider) Handle(_ context.Context, req transport.Message, send func(tr
 
 func main() {
 	os.Exit(cliapp.Run(&cli.Command{
-		Name: "wifi",
+		Name: "wifid",
 		Commands: []*cli.Command{
-			{Name: "serve", Flags: []cli.Flag{socketFlag("/tmp/amarconnect-wifi.sock")}, Action: serve},
+			{Name: "serve", Flags: []cli.Flag{socketFlag("/tmp/amarconnect-wifid.sock")}, Action: serve},
 			{Name: "status", Flags: []cli.Flag{socketFlag("/tmp/connectd.sock")}, Action: call},
 			{Name: "enable", Flags: []cli.Flag{socketFlag("/tmp/connectd.sock")}, Action: call},
 			{Name: "disable", Flags: []cli.Flag{socketFlag("/tmp/connectd.sock")}, Action: call},

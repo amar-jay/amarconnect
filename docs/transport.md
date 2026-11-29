@@ -61,8 +61,8 @@ its three-second deadline. It sends `enable` and `disable` commands once.
 The broker meters publication ingress and subscription output in framed bytes,
 including the four-byte length header. Defaults are 4 MiB/s ingress, 4 MiB/s
 aggregate fan-out, and 1 MiB/s per subscriber. Each budget can burst by 128 KiB.
-Set these with `--publish-rate`, `--fanout-rate`, `--subscriber-rate`, and
-`--pubsub-burst`. Rates are positive bytes per second. The common burst must be
+Set `publish_rate`, `fanout_rate`, `subscriber_rate`, and `burst` under
+`[pubsub]` in the [TOML config](../example/connectd.toml). Rates are positive bytes per second. The common burst must be
 at least 67,584 bytes so a maximum-size publication reply can fit.
 
 Ingress frames that exceed the available budget receive `RateLimited` before
@@ -72,3 +72,8 @@ including its initial snapshot. While waiting, newer values replace the queued
 value. The socket write deadline starts when the broker attempts the write.
 Request/reply and latest-value queries use their own deadlines and do not draw
 from these budgets.
+
+Start the daemon with `connectd --config path/to/connectd.toml`. Omitted
+settings use the built-in defaults shown in the example, except service
+routes, which default to empty. Starting without `--config` uses those
+defaults. Unknown keys and invalid settings fail before the socket is opened.

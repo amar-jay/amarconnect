@@ -1,4 +1,4 @@
-// Command hello demonstrates local calls and subscriptions through connectd.
+// Command hellod demonstrates local calls and subscriptions through connectd.
 package main
 
 import (
@@ -16,9 +16,9 @@ import (
 
 func main() {
 	os.Exit(cliapp.Run(&cli.Command{
-		Name: "hello",
+		Name: "hellod",
 		Commands: []*cli.Command{
-			{Name: "serve", Flags: []cli.Flag{&cli.StringFlag{Name: "socket", Value: "/tmp/amarconnect-hello.sock"}}, Action: serve},
+			{Name: "serve", Flags: []cli.Flag{&cli.StringFlag{Name: "socket", Value: "/tmp/amarconnect-hellod.sock"}}, Action: serve},
 			{Name: "demo", Flags: []cli.Flag{&cli.StringFlag{Name: "socket", Value: "/tmp/connectd.sock"}}, Action: demo},
 		},
 	}, os.Args))

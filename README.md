@@ -60,7 +60,7 @@ library APIs stay outside `internal/`.
 
 ## connectd
 
-Run `make build` and start `./bin/connectd --socket /tmp/connectd.sock`.
+Run `make build` and start `./bin/connectd`.
 See [transport and schema generation](docs/transport.md) for wire details and
 [local messaging examples](docs/examples.md) for clients and service providers.
 

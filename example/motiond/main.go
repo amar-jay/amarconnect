@@ -1,4 +1,4 @@
-// Command motion publishes or watches simulated stationary accelerometer readings.
+// Command motiond publishes or watches simulated stationary accelerometer readings.
 package main
 
 import (
@@ -24,7 +24,7 @@ type reading struct {
 
 func main() {
 	os.Exit(cliapp.Run(&cli.Command{
-		Name:  "motion",
+		Name:  "motiond",
 		Flags: []cli.Flag{&cli.StringFlag{Name: "socket", Value: "/tmp/connectd.sock"}},
 		Commands: []*cli.Command{
 			{Name: "publish", Usage: "Simulate a stationary accelerometer", Action: run},
