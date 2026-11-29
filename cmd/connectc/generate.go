@@ -21,6 +21,8 @@ var bindingsTemplate string
 
 type binding struct {
 	Name, Import, Type        string
+	RequestType               string `toml:"request_type"`
+	RequestID                 string `toml:"request_id"`
 	Service, Operation, Topic string
 	Handler                   bool
 }
@@ -88,9 +90,15 @@ func generate(path string, required bool) error {
 			if !token.IsExported(b.Name) || !token.IsIdentifier(b.Name) || !token.IsExported(b.Type) || !token.IsIdentifier(b.Type) || b.Import == "" {
 				return fmt.Errorf("invalid binding %q in %s", b.Name, target.Directory)
 			}
+			if b.RequestType != "" && (!token.IsIdentifier(b.RequestType) || !token.IsExported(b.RequestType)) {
+				return fmt.Errorf("%s: request_type must be an exported Go type name", b.Name)
+			}
+			if b.RequestID != "" && (b.RequestType == "" || !validPayloadID(b.RequestID)) {
+				return fmt.Errorf("%s: request_id requires a request type and four printable ASCII characters", b.Name)
+			}
 			if b.Topic != "" {
-				if b.Service != "" || b.Operation != "" || b.Handler {
-					return fmt.Errorf("%s: topic cannot define a service operation or handler", b.Name)
+				if b.Service != "" || b.Operation != "" || b.Handler || b.RequestType != "" {
+					return fmt.Errorf("%s: topic cannot define a service operation, handler, or request type", b.Name)
 				}
 			} else if b.Service == "" || b.Operation == "" {
 				return fmt.Errorf("%s: service and operation are required", b.Name)
@@ -126,4 +134,16 @@ func generate(path string, required bool) error {
 		}
 	}
 	return nil
+}
+
+func validPayloadID(id string) bool {
+	if len(id) != 4 || id == "TEXT" {
+		return false
+	}
+	for _, ch := range id {
+		if ch < 0x21 || ch > 0x7e {
+			return false
+		}
+	}
+	return true
 }

@@ -36,7 +36,12 @@ The generator finds schemas in `schema/`, resolves their generated Go packages
 under `gen/` using the nearest `go.mod`, and writes bindings beside each direct
 child daemon directory ending in `d` that has a `main.go`. It adds a handler
 adapter in the matching provider directory, such as `wifid/` for the `wifi`
-service. Calls have no request body and a typed reply. Topics have one payload
+service. Calls have a typed reply. Add `connect_request: "GreetingRequest"` to the
+reply table to require a typed request from the same generated Go package.
+FlatBuffers allows one file identifier per schema file. To keep request and
+reply tables in the same file, use the reply as the root and set
+`connect_request_id` to the request's four-character identifier. Without
+`connect_request`, callers send an empty request body. Topics have one payload
 type and generate publish, subscribe, and latest-value helpers.
 
 Run `connectc generate` from the project directory when FlatBuffers bindings
@@ -57,5 +62,5 @@ service = "wifi"
 operation = "status"
 ```
 
-A target can set `handler = true` on a call binding or replace `service` and
+A target can set `request_type` for a typed request, `handler = true` on a call binding or replace `service` and
 `operation` with `topic` for a topic binding.

@@ -1,8 +1,0 @@
-namespace demo;
-
-table GreetingRequest {
-  name:string (required);
-}
-
-root_type GreetingRequest;
-file_identifier "GREQ";

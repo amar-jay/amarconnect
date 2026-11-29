@@ -34,7 +34,9 @@ func encodeWifiStatus(value *payload.WifiStateT) (transport.Message, error) {
 const operationWifiStatus = "status"
 
 func WifiStatus(ctx context.Context, socket string) (*payload.WifiStateT, error) {
-	reply, err := transport.Exchange(ctx, socket, transport.Message{Kind: transport.KindCall, Service: "wifi", Operation: operationWifiStatus})
+	msg := transport.Message{Kind: transport.KindCall, Service: "wifi", Operation: operationWifiStatus}
+
+	reply, err := transport.Exchange(ctx, socket, msg)
 	if err != nil {
 		return nil, err
 	}
@@ -43,9 +45,11 @@ func WifiStatus(ctx context.Context, socket string) (*payload.WifiStateT, error)
 
 func HandleWifiStatus(ctx context.Context, request transport.Message, send func(transport.Message) error, handler func(context.Context) (*payload.WifiStateT, error)) error {
 	if request.Kind != transport.KindHandle || request.Operation != operationWifiStatus || len(request.Payload) != 0 {
-		return &transport.ReplyError{Code: transport.ErrorCodeInvalidArgument, Message: "expected a payload-free " + operationWifiStatus + " request"}
+		return &transport.ReplyError{Code: transport.ErrorCodeInvalidArgument, Message: "invalid " + operationWifiStatus + " request envelope"}
 	}
+
 	value, err := handler(ctx)
+
 	if err != nil {
 		return err
 	}

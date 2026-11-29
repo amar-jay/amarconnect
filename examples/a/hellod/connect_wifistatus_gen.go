@@ -24,7 +24,9 @@ func decodeWifiStatus(msg transport.Message) (value *payload.WifiStateT, err err
 const operationWifiStatus = "status"
 
 func WifiStatus(ctx context.Context, socket string) (*payload.WifiStateT, error) {
-	reply, err := transport.Exchange(ctx, socket, transport.Message{Kind: transport.KindCall, Service: "wifi", Operation: operationWifiStatus})
+	msg := transport.Message{Kind: transport.KindCall, Service: "wifi", Operation: operationWifiStatus}
+
+	reply, err := transport.Exchange(ctx, socket, msg)
 	if err != nil {
 		return nil, err
 	}

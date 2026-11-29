@@ -6,7 +6,7 @@ import (
 	"context"
 	transport "amarconnect"
 	payload {{printf "%q" .Import}}
-	{{if or .Topic .Handler}}flatbuffers "github.com/google/flatbuffers/go"{{end}}
+	{{if or .Topic .Handler .RequestType}}flatbuffers "github.com/google/flatbuffers/go"{{end}}
 )
 
 func decode{{.Name}}(msg transport.Message) (value *payload.{{.Type}}T, err error) {
@@ -59,19 +59,49 @@ func Subscribe{{.Name}}(ctx context.Context, socket string) (func() (*payload.{{
 }
 {{else}}
 const operation{{.Name}} = {{printf "%q" .Operation}}
+{{if .RequestType}}
+const requestID{{.Name}} = {{if .RequestID}}{{printf "%q" .RequestID}}{{else}}payload.{{.RequestType}}Identifier{{end}}
+{{end}}
 
-func {{.Name}}(ctx context.Context, socket string) (*payload.{{.Type}}T, error) {
-	reply, err := transport.Exchange(ctx, socket, transport.Message{Kind: transport.KindCall, Service: {{printf "%q" .Service}}, Operation: operation{{.Name}}})
+func {{.Name}}(ctx context.Context, socket string{{if .RequestType}}, request *payload.{{.RequestType}}T{{end}}) (*payload.{{.Type}}T, error) {
+	msg := transport.Message{Kind: transport.KindCall, Service: {{printf "%q" .Service}}, Operation: operation{{.Name}}}
+	{{if .RequestType}}
+	if request == nil {
+		return nil, &transport.ReplyError{Code: transport.ErrorCodeInvalidArgument, Message: "missing {{.RequestType}} payload"}
+	}
+	b := flatbuffers.NewBuilder(64)
+	b.FinishWithFileIdentifier(request.Pack(b), []byte(requestID{{.Name}}))
+	msg.Payload, msg.PayloadType = b.FinishedBytes(), requestID{{.Name}}
+	{{end}}
+	reply, err := transport.Exchange(ctx, socket, msg)
 	if err != nil { return nil, err }
 	return decode{{.Name}}(reply)
 }
 
 {{if .Handler}}
-func Handle{{.Name}}(ctx context.Context, request transport.Message, send func(transport.Message) error, handler func(context.Context) (*payload.{{.Type}}T, error)) error {
-	if request.Kind != transport.KindHandle || request.Operation != operation{{.Name}} || len(request.Payload) != 0 {
-		return &transport.ReplyError{Code: transport.ErrorCodeInvalidArgument, Message: "expected a payload-free " + operation{{.Name}} + " request"}
+{{if .RequestType}}
+func decode{{.Name}}Request(msg transport.Message) (value *payload.{{.RequestType}}T, err error) {
+	invalid := &transport.ReplyError{Code: transport.ErrorCodeInvalidArgument, Message: "expected a valid {{.RequestType}} payload"}
+	if msg.PayloadType != requestID{{.Name}} || transport.ValidatePayloadType(msg.Payload, requestID{{.Name}}) != nil {
+		return nil, invalid
 	}
+	defer func() {
+		if recover() != nil { value, err = nil, invalid }
+	}()
+	return payload.GetRootAs{{.RequestType}}(msg.Payload, 0).UnPack(), nil
+}
+{{end}}
+func Handle{{.Name}}(ctx context.Context, request transport.Message, send func(transport.Message) error, handler func(context.Context{{if .RequestType}}, *payload.{{.RequestType}}T{{end}}) (*payload.{{.Type}}T, error)) error {
+	if request.Kind != transport.KindHandle || request.Operation != operation{{.Name}}{{if not .RequestType}} || len(request.Payload) != 0{{end}} {
+		return &transport.ReplyError{Code: transport.ErrorCodeInvalidArgument, Message: "invalid " + operation{{.Name}} + " request envelope"}
+	}
+	{{if .RequestType}}
+	input, err := decode{{.Name}}Request(request)
+	if err != nil { return err }
+	value, err := handler(ctx, input)
+	{{else}}
 	value, err := handler(ctx)
+	{{end}}
 	if err != nil { return err }
 	reply, err := encode{{.Name}}(value)
 	if err != nil { return err }

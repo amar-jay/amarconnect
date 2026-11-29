@@ -40,12 +40,10 @@ func serve(ctx context.Context, cmd *cli.Command) error {
 			return &transport.ReplyError{Code: transport.ErrorCodeInvalidArgument, Message: "expected a service request"}
 		}
 		switch req.Operation {
-		case "hello":
-			name, err := DecodeGreetingRequest(req)
-			if err != nil {
-				return err
-			}
-			return send(GreetingReply("Hello, " + name + "!"))
+		case operationGreet:
+			return HandleGreet(ctx, req, send, func(_ context.Context, request *demotypes.GreetingRequestT) (*demotypes.GreetingReplyT, error) {
+				return &demotypes.GreetingReplyT{Greeting: "Hello, " + request.Name + "!"}, nil
+			})
 		case "status":
 			return statusReply(ctx, cmd.String("broker"), send)
 		default:
@@ -87,18 +85,11 @@ func runDemo(ctx context.Context, cmd *cli.Command) error {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	socket := cmd.String("socket")
-	request := GreetingRequest("robot")
-	request.Kind, request.Service, request.Operation = transport.KindCall, "hello", "hello"
-	reply, err := transport.Exchange(ctx, socket, request)
+	greeting, err := Greet(ctx, socket, &demotypes.GreetingRequestT{Name: "robot"})
 	if err != nil {
 		return err
 	}
-	greeting, err := DecodeGreetingReply(reply)
-	if err != nil {
-		return err
-	}
-
-	fmt.Fprintln(cmd.Writer, greeting)
+	fmt.Fprintln(cmd.Writer, greeting.Greeting)
 
 	const topic = "hello.status"
 	publish := func(value demotypes.Stage) error {

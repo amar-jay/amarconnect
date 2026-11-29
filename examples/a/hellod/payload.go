@@ -30,32 +30,6 @@ func decode[T any](msg transport.Message, kind string, read func([]byte) (T, boo
 	return value, nil
 }
 
-func GreetingRequest(name string) transport.Message {
-	b := flatbuffers.NewBuilder(64)
-	value := &demo.GreetingRequestT{Name: name}
-	return finish(b, value.Pack(b), demo.GreetingRequestIdentifier)
-}
-
-func DecodeGreetingRequest(msg transport.Message) (string, error) {
-	return decode(msg, demo.GreetingRequestIdentifier, func(data []byte) (string, bool) {
-		name := demo.GetRootAsGreetingRequest(data, 0).Name()
-		return string(name), name != nil
-	})
-}
-
-func GreetingReply(greeting string) transport.Message {
-	b := flatbuffers.NewBuilder(64)
-	value := &demo.GreetingReplyT{Greeting: greeting}
-	return finish(b, value.Pack(b), demo.GreetingReplyIdentifier)
-}
-
-func DecodeGreetingReply(msg transport.Message) (string, error) {
-	return decode(msg, demo.GreetingReplyIdentifier, func(data []byte) (string, bool) {
-		greeting := demo.GetRootAsGreetingReply(data, 0).Greeting()
-		return string(greeting), greeting != nil
-	})
-}
-
 func Stage(stage demo.Stage) transport.Message {
 	b := flatbuffers.NewBuilder(32)
 	value := &demo.DemoStageT{Stage: stage}

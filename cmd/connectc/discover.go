@@ -49,7 +49,7 @@ func discover(dir string) ([]target, error) {
 					return nil, fmt.Errorf("%s: duplicate %s", file, match[1])
 				}
 				switch match[1] {
-				case "connect_name", "connect_call", "connect_topic":
+				case "connect_name", "connect_call", "connect_topic", "connect_request", "connect_request_id":
 					attrs[match[1]] = value
 				default:
 					return nil, fmt.Errorf("%s: unknown attribute %s", file, match[1])
@@ -61,7 +61,7 @@ func discover(dir string) ([]target, error) {
 			if len(root) == 0 || root[1] != table[1] || len(namespace) == 0 {
 				return nil, fmt.Errorf("%s: messaging attributes require a namespaced root table", file)
 			}
-			b := binding{Name: attrs["connect_name"], Type: table[1], Import: strings.ReplaceAll(namespace[1], ".", "/"), Topic: attrs["connect_topic"]}
+			b := binding{Name: attrs["connect_name"], Type: table[1], RequestType: attrs["connect_request"], RequestID: attrs["connect_request_id"], Import: strings.ReplaceAll(namespace[1], ".", "/"), Topic: attrs["connect_topic"]}
 			if call, ok := attrs["connect_call"]; ok {
 				b.Service, b.Operation, _ = strings.Cut(call, ".")
 				if b.Service == "" || b.Operation == "" || b.Topic != "" {

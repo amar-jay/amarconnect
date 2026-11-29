@@ -40,8 +40,6 @@ type GreetingRequest struct {
 	_tab flatbuffers.Table
 }
 
-const GreetingRequestIdentifier = "GREQ"
-
 func GetRootAsGreetingRequest(buf []byte, offset flatbuffers.UOffsetT) *GreetingRequest {
 	n := flatbuffers.GetUOffsetT(buf[offset:])
 	x := &GreetingRequest{}
@@ -50,12 +48,7 @@ func GetRootAsGreetingRequest(buf []byte, offset flatbuffers.UOffsetT) *Greeting
 }
 
 func FinishGreetingRequestBuffer(builder *flatbuffers.Builder, offset flatbuffers.UOffsetT) {
-	identifierBytes := []byte(GreetingRequestIdentifier)
-	builder.FinishWithFileIdentifier(offset, identifierBytes)
-}
-
-func GreetingRequestBufferHasIdentifier(buf []byte) bool {
-	return flatbuffers.BufferHasIdentifier(buf, GreetingRequestIdentifier)
+	builder.Finish(offset)
 }
 
 func GetSizePrefixedRootAsGreetingRequest(buf []byte, offset flatbuffers.UOffsetT) *GreetingRequest {
@@ -66,12 +59,7 @@ func GetSizePrefixedRootAsGreetingRequest(buf []byte, offset flatbuffers.UOffset
 }
 
 func FinishSizePrefixedGreetingRequestBuffer(builder *flatbuffers.Builder, offset flatbuffers.UOffsetT) {
-	identifierBytes := []byte(GreetingRequestIdentifier)
-	builder.FinishSizePrefixedWithFileIdentifier(offset, identifierBytes)
-}
-
-func SizePrefixedGreetingRequestBufferHasIdentifier(buf []byte) bool {
-	return flatbuffers.SizePrefixedBufferHasIdentifier(buf, GreetingRequestIdentifier)
+	builder.FinishSizePrefixed(offset)
 }
 
 func (rcv *GreetingRequest) Init(buf []byte, i flatbuffers.UOffsetT) {

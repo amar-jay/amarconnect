@@ -1,8 +1,0 @@
-namespace demo;
-
-table GreetingReply {
-  greeting:string (required);
-}
-
-root_type GreetingReply;
-file_identifier "GREP";
