@@ -35,6 +35,9 @@ evaluating them; do not assume a linked draft is a finalized standard.
 
 # Communication semantics
 
+- Current communication work is limited to local request/reply and pub/sub.
+  Read `docs/zguide.md` for Guide references and proposed local semantics;
+  the notes do not imply that routing or subscriptions are already implemented.
 - Use the communication pattern appropriate to the information, including
   request/reply and publish/subscribe. The ZeroMQ Guide can inspire design;
   do not introduce a ZeroMQ library or dependency.

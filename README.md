@@ -26,6 +26,10 @@ that exploration include the IETF [Media over QUIC (MoQ) work](https://datatrack
 and [RTP over QUIC (RoQ) draft](https://datatracker.ietf.org/doc/draft-ietf-avtcore-rtp-over-quic/).
 High-throughput transport remains out of scope for the current implementation.
 
+The next communication scope is local request/reply and publish/subscribe through
+`connectd`. See [ZeroMQ Guide reading notes](docs/zguide.md) for the pattern
+tradeoffs and proposed semantics; no ZeroMQ dependency is used.
+
 ## Development
 
 ```sh
