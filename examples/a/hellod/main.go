@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net"
 	"os"
 	"strings"
 	"time"
@@ -30,12 +29,7 @@ func main() {
 }
 
 func serve(ctx context.Context, cmd *cli.Command) error {
-	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: cmd.String("socket"), Net: "unix"})
-	if err != nil {
-		return err
-	}
-	defer listener.Close()
-	return transport.Serve(ctx, listener, func(ctx context.Context, req transport.Message, send func(transport.Message) error) error {
+	return transport.ServeUnix(ctx, cmd.String("socket"), func(ctx context.Context, req transport.Message, send func(transport.Message) error) error {
 		if req.Kind != transport.KindHandle {
 			return &transport.ReplyError{Code: transport.ErrorCodeInvalidArgument, Message: "expected a service request"}
 		}

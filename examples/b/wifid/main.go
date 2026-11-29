@@ -5,7 +5,6 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"net"
 	"os"
 	"sync"
 	"time"
@@ -86,11 +85,6 @@ func socketFlag(path string) cli.Flag {
 }
 
 func serve(ctx context.Context, cmd *cli.Command) error {
-	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: cmd.String("socket"), Net: "unix"})
-	if err != nil {
-		return err
-	}
-	defer listener.Close()
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	p := &provider{changes: make(chan struct{}, 1)}
@@ -100,7 +94,7 @@ func serve(ctx context.Context, cmd *cli.Command) error {
 			slog.Error("Wi-Fi state publisher stopped", "error", err)
 		}
 	}()
-	return transport.Serve(ctx, listener, p.Handle)
+	return transport.ServeUnix(ctx, cmd.String("socket"), p.Handle)
 }
 
 func call(ctx context.Context, cmd *cli.Command) error {

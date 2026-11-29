@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"log/slog"
-	"net"
 	"os"
 	"os/signal"
 	"sync"
@@ -31,14 +30,9 @@ func serve(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
-	if err != nil {
-		return err
-	}
-	defer listener.Close()
 
 	var table table
-	return amarconnect.Serve(ctx, listener, func(ctx context.Context, msg amarconnect.Message, reply func(amarconnect.Message) error) error {
+	return amarconnect.ServeUnix(ctx, path, func(ctx context.Context, msg amarconnect.Message, reply func(amarconnect.Message) error) error {
 		return HandleForks(ctx, msg, reply, table.handle)
 	})
 }

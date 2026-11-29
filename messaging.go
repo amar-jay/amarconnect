@@ -33,6 +33,17 @@ func Serve(ctx context.Context, listener net.Listener, handle func(context.Conte
 	return transport.Serve(ctx, listener, handle)
 }
 
+// ServeUnix opens a Unix socket at path, serves requests, and removes the
+// socket when serving ends. It does not remove a socket already at path.
+func ServeUnix(ctx context.Context, path string, handle func(context.Context, Message, func(Message) error) error) error {
+	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
+	if err != nil {
+		return err
+	}
+	defer listener.Close()
+	return Serve(ctx, listener, handle)
+}
+
 // Kind identifies an envelope operation.
 type Kind = frame.Kind
 
