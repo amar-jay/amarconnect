@@ -1,0 +1,8 @@
+namespace text;
+
+table Text {
+  value:string (required);
+}
+
+root_type Text;
+file_identifier "TEXT";

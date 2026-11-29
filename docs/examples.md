@@ -70,5 +70,23 @@ it in the project's `bin/` directory.
 
 The example project defines its accelerometer payload in
 `example/schema/acceleration.fbs`. Motiond sends FlatBuffers payloads and
-prints decoded readings as JSON in watch mode. Hello and Wi-Fi use text
-payloads. The broker forwards payload bytes independently of their format.
+prints decoded readings as JSON in watch mode. Hello and Wi-Fi use the generated `TEXT` FlatBuffers type. The combined
+status uses the example project's generated `DVST` type. The broker forwards
+payload bytes and their type identifiers.
+
+## Daemon-to-daemon status
+
+Start `connectd` with `example/connectd.toml`, then run these in separate
+terminals:
+
+```sh
+go run ./example/wifid serve
+go run ./example/motiond publish
+go run ./example/hellod serve
+```
+
+Run `go run ./example/hellod status` after the first motion sample arrives.
+The client calls hellod through connectd. Hellod calls wifid for current Wi-Fi
+state and fetches the latest FlatBuffers reading published by motiond. The
+result contains both values as JSON. Run `go run ./example/wifid enable` and
+repeat the status call to see the change.

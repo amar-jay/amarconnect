@@ -13,6 +13,7 @@ table Message {
   error:string;
   deadline_unix_nanos:long;
   error_code:ErrorCode;
+  payload_type:string;
 }
 
 root_type Message;

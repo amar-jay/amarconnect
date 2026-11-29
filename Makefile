@@ -51,7 +51,7 @@ schema:
 			install -D -m 0755 "$$tmp/flatc" "$$compiler"; \
 		fi; \
 	fi; \
-	"$$compiler" --go -o api api/message.fbs
+	"$$compiler" --go -o api api/*.fbs
 
 clean:
 	rm -rf -- "$(BIN_DIR)"

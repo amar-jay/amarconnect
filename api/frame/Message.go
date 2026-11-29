@@ -155,8 +155,16 @@ func (rcv *Message) MutateErrorCode(n ErrorCode) bool {
 	return rcv._tab.MutateByteSlot(18, byte(n))
 }
 
+func (rcv *Message) PayloadType() []byte {
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(20))
+	if o != 0 {
+		return rcv._tab.ByteVector(o + rcv._tab.Pos)
+	}
+	return nil
+}
+
 func MessageStart(builder *flatbuffers.Builder) {
-	builder.StartObject(8)
+	builder.StartObject(9)
 }
 func MessageAddKind(builder *flatbuffers.Builder, kind Kind) {
 	builder.PrependByteSlot(0, byte(kind), 0)
@@ -184,6 +192,9 @@ func MessageAddDeadlineUnixNanos(builder *flatbuffers.Builder, deadlineUnixNanos
 }
 func MessageAddErrorCode(builder *flatbuffers.Builder, errorCode ErrorCode) {
 	builder.PrependByteSlot(7, byte(errorCode), 0)
+}
+func MessageAddPayloadType(builder *flatbuffers.Builder, payloadType flatbuffers.UOffsetT) {
+	builder.PrependUOffsetTSlot(8, flatbuffers.UOffsetT(payloadType), 0)
 }
 func MessageEnd(builder *flatbuffers.Builder) flatbuffers.UOffsetT {
 	return builder.EndObject()

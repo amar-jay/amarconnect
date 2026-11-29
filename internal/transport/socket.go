@@ -23,10 +23,37 @@ type Message struct {
 	Kind                      frame.Kind
 	Service, Operation, Topic string
 	Payload                   []byte
+	PayloadType               string
 	Error                     string
 	ErrorCode                 frame.ErrorCode
 	deadlineUnixNanos         int64
 	ReceivedBytes             int
+}
+
+func validateKind(kind frame.Kind) error {
+	switch kind {
+	case frame.KindHello, frame.KindCall, frame.KindPublish, frame.KindSubscribe,
+		frame.KindLatest, frame.KindHandle, frame.KindReply:
+		return nil
+	default:
+		return &ReplyError{Code: frame.ErrorCodeInvalidArgument, Message: "message kind must be recognized and nonzero"}
+	}
+}
+
+// ValidatePayloadType checks the declared FlatBuffers file identifier.
+func ValidatePayloadType(payload []byte, declared string) error {
+	if len(payload) == 0 && declared == "" {
+		return nil
+	}
+	if len(declared) != 4 || len(payload) < 8 || string(payload[4:8]) != declared {
+		return &ReplyError{Code: frame.ErrorCodeInvalidArgument, Message: "payload requires a matching four-byte FlatBuffers type"}
+	}
+	for _, c := range []byte(declared) {
+		if c < 0x21 || c > 0x7e {
+			return &ReplyError{Code: frame.ErrorCodeInvalidArgument, Message: "payload type must contain printable ASCII"}
+		}
+	}
+	return nil
 }
 
 func Read(r io.Reader) (message Message, err error) {
@@ -52,11 +79,25 @@ func Read(r io.Reader) (message Message, err error) {
 		}
 	}()
 	f := frame.GetRootAsMessage(data, 0)
-	return Message{Kind: f.Kind(), Service: string(f.Service()), Operation: string(f.Operation()),
-		Topic: string(f.Topic()), Payload: f.PayloadBytes(), Error: string(f.Error()), ErrorCode: f.ErrorCode(), deadlineUnixNanos: f.DeadlineUnixNanos(), ReceivedBytes: int(size) + len(header)}, nil
+	kind := f.Kind()
+	if err := validateKind(kind); err != nil {
+		return Message{}, err
+	}
+	payload, payloadType := f.PayloadBytes(), string(f.PayloadType())
+	if err := ValidatePayloadType(payload, payloadType); err != nil {
+		return Message{}, err
+	}
+	return Message{Kind: kind, Service: string(f.Service()), Operation: string(f.Operation()),
+		Topic: string(f.Topic()), Payload: payload, PayloadType: payloadType, Error: string(f.Error()), ErrorCode: f.ErrorCode(), deadlineUnixNanos: f.DeadlineUnixNanos(), ReceivedBytes: int(size) + len(header)}, nil
 }
 
 func encode(m Message) ([]byte, error) {
+	if err := validateKind(m.Kind); err != nil {
+		return nil, err
+	}
+	if err := ValidatePayloadType(m.Payload, m.PayloadType); err != nil {
+		return nil, err
+	}
 	if len(m.Payload)+len(m.Service)+len(m.Operation)+len(m.Topic)+len(m.Error) > maxFrame-128 {
 		return nil, errors.New("message too large")
 	}
@@ -64,6 +105,7 @@ func encode(m Message) ([]byte, error) {
 	service, operation := b.CreateString(m.Service), b.CreateString(m.Operation)
 	topic, failure := b.CreateString(m.Topic), b.CreateString(m.Error)
 	payload := b.CreateByteVector(m.Payload)
+	payloadType := b.CreateString(m.PayloadType)
 	frame.MessageStart(b)
 	frame.MessageAddKind(b, m.Kind)
 	frame.MessageAddDeadlineUnixNanos(b, m.deadlineUnixNanos)
@@ -71,6 +113,7 @@ func encode(m Message) ([]byte, error) {
 	frame.MessageAddOperation(b, operation)
 	frame.MessageAddTopic(b, topic)
 	frame.MessageAddPayload(b, payload)
+	frame.MessageAddPayloadType(b, payloadType)
 	frame.MessageAddError(b, failure)
 	frame.MessageAddErrorCode(b, m.ErrorCode)
 	b.FinishWithFileIdentifier(frame.MessageEnd(b), []byte("AMRC"))

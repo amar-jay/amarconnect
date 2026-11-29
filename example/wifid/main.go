@@ -42,7 +42,7 @@ func (p *provider) Handle(_ context.Context, req transport.Message, send func(tr
 		value = "enabled"
 	}
 	p.mu.Unlock()
-	return send(transport.Message{Payload: []byte(value)})
+	return send(transport.Text(value))
 }
 
 func main() {
@@ -80,7 +80,11 @@ func call(ctx context.Context, cmd *cli.Command) error {
 		if err != nil {
 			return err
 		}
-		fmt.Fprintln(cmd.Writer, string(reply.Payload))
+		value, err := transport.DecodeText(reply)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintln(cmd.Writer, value)
 		return nil
 	}
 	if cmd.Name == "status" {

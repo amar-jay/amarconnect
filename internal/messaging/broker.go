@@ -43,11 +43,18 @@ func New(services map[string]string, limits Limits) *Broker {
 func (s *Broker) Handle(ctx context.Context, msg transport.Message, send func(transport.Message) error) error {
 	switch msg.Kind {
 	case frame.KindHello:
-		name := string(msg.Payload)
+		var name string
+		if len(msg.Payload) != 0 {
+			var err error
+			name, err = transport.DecodeText(msg)
+			if err != nil {
+				return err
+			}
+		}
 		if name == "" {
 			name = "world"
 		}
-		return send(transport.Message{Payload: []byte("Hello, " + name + "!")})
+		return send(transport.Text("Hello, " + name + "!"))
 	case frame.KindCall:
 		if msg.Service == "" || msg.Operation == "" {
 			return &transport.ReplyError{Code: frame.ErrorCodeInvalidArgument, Message: "service and operation are required"}
@@ -98,7 +105,7 @@ func (s *Broker) publish(pub transport.Message) error {
 		return &transport.ReplyError{Code: frame.ErrorCodeRateLimited, Message: "publication bandwidth exceeded"}
 	}
 	s.ingress.tokens -= float64(pub.ReceivedBytes)
-	retained := transport.Message{Topic: pub.Topic, Payload: bytes.Clone(pub.Payload)}
+	retained := transport.Message{Topic: pub.Topic, Payload: bytes.Clone(pub.Payload), PayloadType: pub.PayloadType}
 	size, err := transport.ReplySize(retained)
 	if err != nil {
 		return err

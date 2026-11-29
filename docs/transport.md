@@ -81,3 +81,13 @@ Start the daemon with `connectd --config path/to/connectd.toml`. Omitted
 settings use the built-in defaults shown in the example, except service
 routes, which default to empty. Starting without `--config` uses those
 defaults. Unknown keys and invalid settings fail before the socket is opened.
+
+## Payload types
+
+Every nonempty payload must declare a four-byte FlatBuffers file identifier
+in `payload_type`, and it must match the payload's file identifier. Empty
+requests and acknowledgements carry neither. The transport checks this on
+read and write. Services use bindings generated from the same schema and
+check the expected type before decoding. The identifier check alone does
+not validate the entire application payload. Clients sending older untyped
+payloads need to upgrade with the daemon.

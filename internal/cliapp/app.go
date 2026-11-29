@@ -25,6 +25,7 @@ func Run(cmd *cli.Command, args []string) int {
 		cmd.ErrWriter = os.Stderr
 	}
 	slog.SetDefault(slog.New(slog.NewTextHandler(cmd.ErrWriter, nil)))
+	cmd.EnableShellCompletion = true
 	// Prevent urfave/cli from exiting the process while command cleanup is pending.
 	cmd.ExitErrHandler = func(context.Context, *cli.Command, error) {}
 
