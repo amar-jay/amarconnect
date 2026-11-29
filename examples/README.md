@@ -49,3 +49,17 @@ make -C examples/b bindings CONNECTC=../../bin/connectc
 The certificate script creates short-lived demo credentials under the ignored
 `examples/tls/` directory. The loopback address in the example config
 simulates the network link between devices.
+
+## Run the network checks in Docker
+
+With Docker, Go, and OpenSSL available, run from the repository root:
+
+```sh
+sh examples/run-containers.sh
+```
+
+The script runs A and B in separate containers on a private bridge network.
+It disconnects B from the network while both brokers stay running, checks
+that A's local demo still works, then reconnects B and checks remote status.
+It removes the containers, network, and temporary credentials on exit.
+Set `GO` to a Go binary or `DEMO_IMAGE` to a base image if needed.
