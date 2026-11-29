@@ -10,7 +10,7 @@ import (
 func newCommand() *cli.Command {
 	return &cli.Command{
 		Name:  "connectd",
-		Usage: "Run the connectd Unix socket server",
+		Usage: "Run the connectd gRPC server over a Unix socket",
 		Flags: []cli.Flag{
 			&cli.StringFlag{
 				Name:  "socket",

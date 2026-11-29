@@ -1,6 +1,6 @@
 # amarconnect
 
-A Go library with executable commands. Requires Go 1.22 or later.
+A Go library with executable commands. Requires Go 1.26 or later.
 
 ## Development
 
@@ -29,8 +29,10 @@ library APIs stay outside `internal/`.
 
 ## connectd
 
-`connectd` is a minimal Unix socket server. It sends `Hello, world!` followed by a
-newline to each client, then closes the connection.
+`connectd` serves `connect.v1.ConnectService` over a Unix socket using gRPC.
+Its `Hello` RPC accepts a name and returns a greeting, defaulting to `Hello, world!`.
+The service contract and generated Go client/server bindings live in
+`api/connect/v1/`.
 
 ```sh
 make build
@@ -38,9 +40,27 @@ make build
 ./bin/connectd --help
 ```
 
-From another terminal, connect with `nc -U /tmp/connectd.sock`. Stop the server
-with Ctrl+C or SIGTERM; it removes its socket on shutdown. An existing socket
-path causes startup to fail rather than being overwritten.
+Call it with a gRPC client, for example with `grpcurl` installed:
+
+```sh
+grpcurl -plaintext -unix -import-path . -proto api/connect/v1/connect.proto \
+  -d '{"name":"robot"}' /tmp/connectd.sock connect.v1.ConnectService/Hello
+```
+
+Go services can use `connectv1.NewConnectServiceClient` with a connection created
+by `grpc.NewClient("unix:///tmp/connectd.sock",
+grpc.WithTransportCredentials(insecure.NewCredentials()))`. Import the bindings
+as `connectv1 "amarconnect/api/connect/v1"` and the client packages
+`google.golang.org/grpc` and `google.golang.org/grpc/credentials/insecure`.
+The local Unix socket uses plaintext transport.
+
+Stop the server with Ctrl+C or SIGTERM; it allows active RPCs up to five seconds
+to finish and removes its socket. An existing socket path causes startup to fail
+rather than being overwritten.
+
+After editing the proto file, run `make proto` (requires `protoc` installed).
+The target installs pinned Go generators into `bin/` and regenerates the bindings.
+Generated files are committed so normal builds do not require protobuf tools.
 
 Commands use `log/slog` with the standard text handler at INFO level, writing to
 stderr. The shared CLI runner initializes logging; command code uses `slog.Info`,

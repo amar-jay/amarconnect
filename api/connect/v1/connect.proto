@@ -1,0 +1,17 @@
+syntax = "proto3";
+
+package connect.v1;
+
+option go_package = "amarconnect/api/connect/v1;connectv1";
+
+service ConnectService {
+  rpc Hello(HelloRequest) returns (HelloResponse);
+}
+
+message HelloRequest {
+  string name = 1;
+}
+
+message HelloResponse {
+  string message = 1;
+}
