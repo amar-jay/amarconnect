@@ -16,8 +16,7 @@ import (
 
 func main() {
 	os.Exit(cliapp.Run(&cli.Command{
-		Name:  "motiond",
-		Flags: []cli.Flag{&cli.StringFlag{Name: "socket", Value: "/tmp/amarconnect-b.sock"}},
+		Name: "motiond",
 		Commands: []*cli.Command{
 			{Name: "publish", Usage: "Simulate a stationary accelerometer", Action: run},
 			{Name: "watch", Usage: "Print accelerometer readings", Action: run},
@@ -26,11 +25,14 @@ func main() {
 }
 
 func run(ctx context.Context, cmd *cli.Command) error {
-	var err error
+	sockets, err := transport.LoadProjectSockets("project.toml")
+	if err != nil {
+		return err
+	}
 	if cmd.Name == "publish" {
-		err = publish(ctx, cmd.String("socket"))
+		err = publish(ctx, sockets.Socket)
 	} else {
-		err = watch(ctx, cmd)
+		err = watch(ctx, cmd, sockets.Socket)
 	}
 	if ctx.Err() != nil {
 		return nil
@@ -59,9 +61,9 @@ func publish(ctx context.Context, socket string) error {
 	}
 }
 
-func watch(ctx context.Context, cmd *cli.Command) error {
+func watch(ctx context.Context, cmd *cli.Command, socket string) error {
 	return transport.RetryUnavailable(ctx, func(progress func()) error {
-		receive, closeConn, err := SubscribeMotion(ctx, cmd.String("socket"))
+		receive, closeConn, err := SubscribeMotion(ctx, socket)
 		if err != nil {
 			return err
 		}

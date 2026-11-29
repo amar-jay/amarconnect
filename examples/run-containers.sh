@@ -36,29 +36,29 @@ for device in a b; do
         --entrypoint /demo/connectd "$image" --config /demo/project/project.toml >/dev/null
 done
 
-docker exec -d "$a" /demo/hellod serve --config /demo/project/project.toml
-docker exec -d "$b" /demo/wifid serve --config /demo/project/project.toml
-docker exec -d "$b" /demo/motiond publish
+docker exec -d -w /demo/project "$a" /demo/hellod serve
+docker exec -d -w /demo/project "$b" /demo/wifid serve
+docker exec -d -w /demo/project "$b" /demo/motiond publish
 
 read_status() {
     for attempt in 1 2 3 4 5; do
-        if docker exec "$a" /demo/hellod status; then return 0; fi
+        if docker exec -w /demo/project "$a" /demo/hellod status; then return 0; fi
         sleep 1
     done
     return 1
 }
-wifi=$(docker exec "$b" /demo/wifid enable)
+wifi=$(docker exec -w /demo/project "$b" /demo/wifid enable)
 [ "$wifi" = enabled ]
 before=$(read_status)
 case "$before" in *'"wifi_enabled":true'*'"acceleration_z":'*) ;; *) exit 1 ;; esac
 printf 'Before outage: %s\n' "$before"
 
 docker network disconnect "$network" "$b"
-if docker exec "$a" /demo/hellod status; then
+if docker exec -w /demo/project "$a" /demo/hellod status; then
     echo "Remote status unexpectedly succeeded while B was disconnected." >&2
     exit 1
 fi
-local_output=$(docker exec "$a" /demo/hellod demo)
+local_output=$(docker exec -w /demo/project "$a" /demo/hellod demo)
 case "$local_output" in *'Hello, robot!'*'snapshot: ready'*'update: working'*'latest: working'*) ;; *) exit 1 ;; esac
 printf 'Local messaging during outage:\n%s\n' "$local_output"
 

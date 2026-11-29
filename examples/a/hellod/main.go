@@ -21,18 +21,15 @@ func main() {
 	os.Exit(cliapp.Run(&cli.Command{
 		Name: "hellod",
 		Commands: []*cli.Command{
-			{Name: "serve", Flags: []cli.Flag{&cli.StringFlag{Name: "config", Value: "project.toml"}, &cli.StringFlag{Name: "socket", Usage: "Override the hello service socket"}, &cli.StringFlag{Name: "broker", Usage: "Override the broker socket for downstream calls"}}, Action: serve},
-			{Name: "status", Usage: "Read Wi-Fi and motion state through hellod", Flags: []cli.Flag{&cli.StringFlag{Name: "socket", Value: "/tmp/amarconnect-a.sock"}}, Action: status},
-			{Name: "demo", Flags: []cli.Flag{&cli.StringFlag{Name: "socket", Value: "/tmp/amarconnect-a.sock"}}, Action: runDemo},
+			{Name: "serve", Action: serve},
+			{Name: "status", Usage: "Read Wi-Fi and motion state through hellod", Action: status},
+			{Name: "demo", Action: runDemo},
 		},
 	}, os.Args))
 }
 
-func serve(ctx context.Context, cmd *cli.Command) error {
-	options := transport.UnixServeOptions{
-		ConfigPath: cmd.String("config"), ServiceSocket: cmd.String("socket"), BrokerSocket: cmd.String("broker"),
-	}
-	return transport.ServeUnixConfigured(ctx, "hello", options, func(ctx context.Context, sockets transport.ProjectSockets) transport.RequestHandler {
+func serve(ctx context.Context, _ *cli.Command) error {
+	return transport.ServeUnixConfigured(ctx, "hello", transport.UnixServeOptions{}, func(ctx context.Context, sockets transport.ProjectSockets) transport.RequestHandler {
 		return func(ctx context.Context, req transport.Message, send func(transport.Message) error) error {
 			if req.Kind != transport.KindHandle {
 				return &transport.ReplyError{Code: transport.ErrorCodeInvalidArgument, Message: "expected a service request"}
@@ -73,7 +70,11 @@ func statusReply(ctx context.Context, broker string, send func(transport.Message
 }
 
 func status(ctx context.Context, cmd *cli.Command) error {
-	reply, err := transport.Exchange(ctx, cmd.String("socket"), transport.Message{Kind: transport.KindCall, Service: "hello", Operation: "status"})
+	sockets, err := transport.LoadProjectSockets("project.toml")
+	if err != nil {
+		return err
+	}
+	reply, err := transport.Exchange(ctx, sockets.Socket, transport.Message{Kind: transport.KindCall, Service: "hello", Operation: "status"})
 	if err != nil {
 		return err
 	}
@@ -81,9 +82,13 @@ func status(ctx context.Context, cmd *cli.Command) error {
 }
 
 func runDemo(ctx context.Context, cmd *cli.Command) error {
+	sockets, err := transport.LoadProjectSockets("project.toml")
+	if err != nil {
+		return err
+	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	socket := cmd.String("socket")
+	socket := sockets.Socket
 	greeting, err := Greet(ctx, socket, &demotypes.GreetingRequestT{Name: "robot"})
 	if err != nil {
 		return err

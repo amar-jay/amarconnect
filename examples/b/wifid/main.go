@@ -64,32 +64,20 @@ func main() {
 	os.Exit(cliapp.Run(&cli.Command{
 		Name: "wifid",
 		Commands: []*cli.Command{
-			{Name: "serve", Flags: []cli.Flag{
-				&cli.StringFlag{Name: "config", Value: "project.toml"},
-				&cli.StringFlag{Name: "socket", Usage: "Override the Wi-Fi service socket"},
-				&cli.StringFlag{Name: "broker", Usage: "Override the broker socket for publishing state"},
-			}, Action: serve},
+			{Name: "serve", Action: serve},
 			{Name: "watch", Usage: "Watch Wi-Fi state and freshness", Flags: []cli.Flag{
-				socketFlag("/tmp/amarconnect-b.sock"),
 				&cli.DurationFlag{Name: "max-age", Value: 90 * time.Second, Usage: "Maximum age of a Wi-Fi snapshot"},
 			}, Action: watchState},
-			{Name: "latest", Usage: "Read the broker’s cached Wi-Fi state", Flags: []cli.Flag{socketFlag("/tmp/amarconnect-b.sock")}, Action: latest},
-			{Name: "status", Flags: []cli.Flag{socketFlag("/tmp/amarconnect-b.sock")}, Action: call},
-			{Name: "enable", Flags: []cli.Flag{socketFlag("/tmp/amarconnect-b.sock")}, Action: call},
-			{Name: "disable", Flags: []cli.Flag{socketFlag("/tmp/amarconnect-b.sock")}, Action: call},
+			{Name: "latest", Usage: "Read the broker’s cached Wi-Fi state", Action: latest},
+			{Name: "status", Action: call},
+			{Name: "enable", Action: call},
+			{Name: "disable", Action: call},
 		},
 	}, os.Args))
 }
 
-func socketFlag(path string) cli.Flag {
-	return &cli.StringFlag{Name: "socket", Value: path, Usage: "Unix socket path"}
-}
-
-func serve(ctx context.Context, cmd *cli.Command) error {
-	options := transport.UnixServeOptions{
-		ConfigPath: cmd.String("config"), ServiceSocket: cmd.String("socket"), BrokerSocket: cmd.String("broker"),
-	}
-	return transport.ServeUnixConfigured(ctx, "wifi", options, func(ctx context.Context, sockets transport.ProjectSockets) transport.RequestHandler {
+func serve(ctx context.Context, _ *cli.Command) error {
+	return transport.ServeUnixConfigured(ctx, "wifi", transport.UnixServeOptions{}, func(ctx context.Context, sockets transport.ProjectSockets) transport.RequestHandler {
 		p := &provider{changes: make(chan struct{}, 1)}
 		go func() {
 			err := MaintainWifiStatusState(ctx, sockets.Socket, time.Minute, p.changes, p.status)
@@ -102,18 +90,22 @@ func serve(ctx context.Context, cmd *cli.Command) error {
 }
 
 func call(ctx context.Context, cmd *cli.Command) error {
+	sockets, err := transport.LoadProjectSockets("project.toml")
+	if err != nil {
+		return err
+	}
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	attempt := func(_ func()) error {
 		var enabled bool
 		if cmd.Name == operationWifiStatus {
-			state, err := WifiStatus(ctx, cmd.String("socket"))
+			state, err := WifiStatus(ctx, sockets.Socket)
 			if err != nil {
 				return err
 			}
 			enabled = state.Enabled
 		} else {
-			reply, err := transport.Exchange(ctx, cmd.String("socket"), transport.Message{
+			reply, err := transport.Exchange(ctx, sockets.Socket, transport.Message{
 				Kind: transport.KindCall, Service: "wifi", Operation: cmd.Name,
 			})
 			if err != nil {
@@ -134,7 +126,11 @@ func call(ctx context.Context, cmd *cli.Command) error {
 }
 
 func latest(ctx context.Context, cmd *cli.Command) error {
-	state, err := LatestWifiStatusState(ctx, cmd.String("socket"))
+	sockets, err := transport.LoadProjectSockets("project.toml")
+	if err != nil {
+		return err
+	}
+	state, err := LatestWifiStatusState(ctx, sockets.Socket)
 	if err != nil {
 		return err
 	}
@@ -151,7 +147,11 @@ func printState(cmd *cli.Command, enabled bool) error {
 }
 
 func watchState(ctx context.Context, cmd *cli.Command) error {
-	err := WatchWifiStatusState(ctx, cmd.String("socket"), cmd.Duration("max-age"), func(state *demo.WifiStateT, update transport.StateUpdate) error {
+	sockets, err := transport.LoadProjectSockets("project.toml")
+	if err != nil {
+		return err
+	}
+	err = WatchWifiStatusState(ctx, sockets.Socket, cmd.Duration("max-age"), func(state *demo.WifiStateT, update transport.StateUpdate) error {
 		_, err := fmt.Fprintf(cmd.Writer, "enabled=%t published_at=%s resync=%t stale=%t\n",
 			state.Enabled, time.Unix(0, update.Message.StatePublishedUnixNanos).UTC().Format(time.RFC3339Nano),
 			update.Resync, update.Stale)

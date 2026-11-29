@@ -27,9 +27,9 @@ go -C examples/b run ./wifid serve
 go -C examples/b run ./motiond publish
 ```
 
-The `hellod serve` and `wifid serve` commands load `project.toml` from their
-working directory. Use `--config` to select another file. If you override a
-service socket with `--socket`, the broker's route must point at that socket.
+The daemons and their client commands read endpoints from `project.toml` in
+their working directory. Change `socket` for the broker endpoint or edit
+`[services]` for provider endpoints.
 
 Once motiond has published a sample, run:
 

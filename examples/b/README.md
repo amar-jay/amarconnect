@@ -17,7 +17,8 @@ go -C examples/b run ./wifid latest
 Leave wifid running and restart B's broker. `status` queries the provider's
 current state. `latest` reads the broker's cache and returns `enabled` once
 the publisher reconnects. The one-minute periodic refresh is a fallback.
-Use `wifid serve --broker PATH` when running B on a custom broker socket.
+Set `socket` and `[services].wifi` in `project.toml` to change the broker
+and Wi-Fi service endpoints.
 
 Run `go -C examples/b run ./wifid watch` to see the snapshot timestamp and
 freshness. Leave it running while you restart the broker or wifid.
