@@ -10,7 +10,7 @@ import (
 	"amarconnect/internal/transport"
 )
 
-func run(ctx context.Context, path string, routes map[string]string) error {
+func run(ctx context.Context, path string, routes map[string]string, limits messaging.Limits) error {
 	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
 	if err != nil {
 		return fmt.Errorf("listen on %s: %w", path, err)
@@ -18,7 +18,7 @@ func run(ctx context.Context, path string, routes map[string]string) error {
 	defer listener.Close()
 
 	slog.Info("listening", "socket", path)
-	if err := transport.Serve(ctx, listener, messaging.New(routes).Handle); err != nil {
+	if err := transport.Serve(ctx, listener, messaging.New(routes, limits).Handle); err != nil {
 		return fmt.Errorf("serve Unix socket: %w", err)
 	}
 	slog.Info("stopped", "socket", path)

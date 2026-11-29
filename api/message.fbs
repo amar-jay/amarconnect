@@ -2,7 +2,7 @@ namespace frame;
 
 enum Kind : ubyte { Unknown, Hello, Call, Publish, Subscribe, Latest, Handle, Reply }
 
-enum ErrorCode : ubyte { None, InvalidArgument, NotFound, Unavailable, DeadlineExceeded, ResourceExhausted, Internal, Canceled, Unsupported }
+enum ErrorCode : ubyte { None, InvalidArgument, NotFound, Unavailable, DeadlineExceeded, ResourceExhausted, Internal, Canceled, Unsupported, RateLimited }
 
 table Message {
   kind:Kind;

@@ -64,7 +64,7 @@ func publish(ctx context.Context, socket string) error {
 			callCtx, cancel := context.WithTimeout(ctx, time.Second)
 			_, err = transport.Exchange(callCtx, socket, transport.Message{Kind: frame.KindPublish, Topic: topic, Payload: payload})
 			cancel()
-			if err != nil && transport.ErrorCode(err) != frame.ErrorCodeUnavailable && transport.ErrorCode(err) != frame.ErrorCodeDeadlineExceeded {
+			if err != nil && transport.ErrorCode(err) != frame.ErrorCodeUnavailable && transport.ErrorCode(err) != frame.ErrorCodeDeadlineExceeded && transport.ErrorCode(err) != frame.ErrorCodeRateLimited {
 				return err
 			}
 		}

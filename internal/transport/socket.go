@@ -26,6 +26,7 @@ type Message struct {
 	Error                     string
 	ErrorCode                 frame.ErrorCode
 	deadlineUnixNanos         int64
+	ReceivedBytes             int
 }
 
 func Read(r io.Reader) (message Message, err error) {
@@ -52,12 +53,12 @@ func Read(r io.Reader) (message Message, err error) {
 	}()
 	f := frame.GetRootAsMessage(data, 0)
 	return Message{Kind: f.Kind(), Service: string(f.Service()), Operation: string(f.Operation()),
-		Topic: string(f.Topic()), Payload: f.PayloadBytes(), Error: string(f.Error()), ErrorCode: f.ErrorCode(), deadlineUnixNanos: f.DeadlineUnixNanos()}, nil
+		Topic: string(f.Topic()), Payload: f.PayloadBytes(), Error: string(f.Error()), ErrorCode: f.ErrorCode(), deadlineUnixNanos: f.DeadlineUnixNanos(), ReceivedBytes: int(size) + len(header)}, nil
 }
 
-func Write(w io.Writer, m Message) error {
+func encode(m Message) ([]byte, error) {
 	if len(m.Payload)+len(m.Service)+len(m.Operation)+len(m.Topic)+len(m.Error) > maxFrame-128 {
-		return errors.New("message too large")
+		return nil, errors.New("message too large")
 	}
 	b := flatbuffers.NewBuilder(256)
 	service, operation := b.CreateString(m.Service), b.CreateString(m.Operation)
@@ -73,13 +74,28 @@ func Write(w io.Writer, m Message) error {
 	frame.MessageAddError(b, failure)
 	frame.MessageAddErrorCode(b, m.ErrorCode)
 	b.FinishWithFileIdentifier(frame.MessageEnd(b), []byte("AMRC"))
-	data := b.FinishedBytes()
+	return b.FinishedBytes(), nil
+}
+
+// ReplySize measures the bytes written for a reply including its frame header.
+func ReplySize(m Message) (int, error) {
+	m.Kind = frame.KindReply
+	m.deadlineUnixNanos = 0
+	data, err := encode(m)
+	return len(data) + 4, err
+}
+
+func Write(w io.Writer, m Message) error {
+	data, err := encode(m)
+	if err != nil {
+		return err
+	}
 	var header [4]byte
 	binary.BigEndian.PutUint32(header[:], uint32(len(data)))
 	if _, err := w.Write(header[:]); err != nil {
 		return err
 	}
-	_, err := w.Write(data)
+	_, err = w.Write(data)
 	return err
 }
 

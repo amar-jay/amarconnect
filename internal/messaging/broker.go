@@ -14,19 +14,29 @@ import (
 
 // Broker routes local calls and distributes topic publications.
 type Broker struct {
+	limits          Limits
+	ingress, fanout bucket
 	services        map[string]string
 	mu              sync.Mutex
-	latest          map[string]*transport.Message
+	latest          map[string]*publication
 	subscriberCount int
-	watchers        map[string]map[chan *transport.Message]struct{}
+	watchers        map[string]map[chan *publication]struct{}
+}
+
+type publication struct {
+	message transport.Message
+	size    int
 }
 
 // New creates a broker with a fixed set of service routes.
-func New(services map[string]string) *Broker {
+func New(services map[string]string, limits Limits) *Broker {
 	return &Broker{
+		limits:   limits,
+		ingress:  newBucket(limits.Ingress, limits.Burst),
+		fanout:   newBucket(limits.Fanout, limits.Burst),
 		services: maps.Clone(services),
-		latest:   make(map[string]*transport.Message),
-		watchers: make(map[string]map[chan *transport.Message]struct{}),
+		latest:   make(map[string]*publication),
+		watchers: make(map[string]map[chan *publication]struct{}),
 	}
 }
 
@@ -55,7 +65,7 @@ func (s *Broker) Handle(ctx context.Context, msg transport.Message, send func(tr
 		}
 		return send(reply)
 	case frame.KindPublish:
-		if err := s.publish(&msg); err != nil {
+		if err := s.publish(msg); err != nil {
 			return err
 		}
 		return send(transport.Message{})
@@ -64,7 +74,7 @@ func (s *Broker) Handle(ctx context.Context, msg transport.Message, send func(tr
 		if err != nil {
 			return err
 		}
-		return send(*latest)
+		return send(latest.message)
 	case frame.KindSubscribe:
 		return s.subscribe(ctx, msg.Topic, send)
 	default:
@@ -72,7 +82,7 @@ func (s *Broker) Handle(ctx context.Context, msg transport.Message, send func(tr
 	}
 }
 
-func (s *Broker) publish(pub *transport.Message) error {
+func (s *Broker) publish(pub transport.Message) error {
 	if err := validateTopic(pub.Topic); err != nil {
 		return err
 	}
@@ -84,21 +94,29 @@ func (s *Broker) publish(pub *transport.Message) error {
 	if s.latest[pub.Topic] == nil && len(s.latest) >= 128 {
 		return &transport.ReplyError{Code: frame.ErrorCodeResourceExhausted, Message: "topic limit reached"}
 	}
-	// Retain only the topic and payload, independent of the incoming frame.
-	pub = &transport.Message{Topic: pub.Topic, Payload: bytes.Clone(pub.Payload)}
-	s.latest[pub.Topic] = pub
+	if pub.ReceivedBytes > s.limits.Burst || s.ingress.delay(time.Now(), pub.ReceivedBytes) > 0 {
+		return &transport.ReplyError{Code: frame.ErrorCodeRateLimited, Message: "publication bandwidth exceeded"}
+	}
+	s.ingress.tokens -= float64(pub.ReceivedBytes)
+	retained := transport.Message{Topic: pub.Topic, Payload: bytes.Clone(pub.Payload)}
+	size, err := transport.ReplySize(retained)
+	if err != nil {
+		return err
+	}
+	item := &publication{message: retained, size: size}
+	s.latest[pub.Topic] = item
 	for updates := range s.watchers[pub.Topic] {
 		// Replace any queued value. A blocked stream never blocks publication.
 		select {
 		case <-updates:
 		default:
 		}
-		updates <- pub
+		updates <- item
 	}
 	return nil
 }
 
-func (s *Broker) latestValue(name string) (*transport.Message, error) {
+func (s *Broker) latestValue(name string) (*publication, error) {
 	if err := validateTopic(name); err != nil {
 		return nil, err
 	}
@@ -115,7 +133,7 @@ func (s *Broker) subscribe(ctx context.Context, name string, send func(transport
 	if err := validateTopic(name); err != nil {
 		return err
 	}
-	updates := make(chan *transport.Message, 1)
+	updates := make(chan *publication, 1)
 	s.mu.Lock()
 	if s.subscriberCount >= 128 {
 		s.mu.Unlock()
@@ -123,10 +141,12 @@ func (s *Broker) subscribe(ctx context.Context, name string, send func(transport
 	}
 	s.subscriberCount++
 	if s.watchers[name] == nil {
-		s.watchers[name] = make(map[chan *transport.Message]struct{})
+		s.watchers[name] = make(map[chan *publication]struct{})
 	}
 	s.watchers[name][updates] = struct{}{}
-	snapshot := s.latest[name]
+	if snapshot := s.latest[name]; snapshot != nil {
+		updates <- snapshot
+	}
 	s.mu.Unlock()
 	defer func() {
 		s.mu.Lock()
@@ -138,17 +158,36 @@ func (s *Broker) subscribe(ctx context.Context, name string, send func(transport
 		s.mu.Unlock()
 	}()
 
-	if snapshot != nil {
-		if err := send(*snapshot); err != nil {
-			return err
-		}
-	}
+	budget := newBucket(s.limits.Subscriber, s.limits.Burst)
 	for {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
 		case pub := <-updates:
-			if err := send(*pub); err != nil {
+			s.mu.Lock()
+			// Prefer a newer publication if one arrived before we acquired the lock.
+			select {
+			case pub = <-updates:
+			default:
+			}
+			now := time.Now()
+			delay := max(budget.delay(now, pub.size), s.fanout.delay(now, pub.size))
+			if delay > 0 {
+				updates <- pub // Publishers can replace it while we wait.
+				s.mu.Unlock()
+				timer := time.NewTimer(delay)
+				select {
+				case <-ctx.Done():
+					timer.Stop()
+					return ctx.Err()
+				case <-timer.C:
+				}
+				continue
+			}
+			budget.tokens -= float64(pub.size)
+			s.fanout.tokens -= float64(pub.size)
+			s.mu.Unlock()
+			if err := send(pub.message); err != nil {
 				return err
 			}
 		}

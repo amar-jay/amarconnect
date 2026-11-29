@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"amarconnect/internal/messaging"
 	"github.com/urfave/cli/v3"
 )
 
@@ -14,6 +15,10 @@ func newCommand() *cli.Command {
 		Name:  "connectd",
 		Usage: "Run the connectd Unix socket server",
 		Flags: []cli.Flag{
+			&cli.IntFlag{Name: "publish-rate", Value: 4 << 20, Usage: "Broker publication ingress in bytes per second"},
+			&cli.IntFlag{Name: "fanout-rate", Value: 4 << 20, Usage: "Aggregate subscription output in bytes per second"},
+			&cli.IntFlag{Name: "subscriber-rate", Value: 1 << 20, Usage: "Output per subscription in bytes per second"},
+			&cli.IntFlag{Name: "pubsub-burst", Value: 128 << 10, Usage: "Burst capacity per pub/sub budget in bytes"},
 			&cli.StringSliceFlag{Name: "service", Usage: "Local service route NAME=/absolute/socket (repeatable)"},
 			&cli.StringFlag{
 				Name:  "socket",
@@ -39,7 +44,14 @@ func newCommand() *cli.Command {
 				}
 				routes[name] = path
 			}
-			return run(ctx, cmd.String("socket"), routes)
+			limits := messaging.Limits{
+				Ingress: cmd.Int("publish-rate"), Fanout: cmd.Int("fanout-rate"),
+				Subscriber: cmd.Int("subscriber-rate"), Burst: cmd.Int("pubsub-burst"),
+			}
+			if limits.Ingress <= 0 || limits.Fanout <= 0 || limits.Subscriber <= 0 || limits.Burst < 66*1024 {
+				return fmt.Errorf("pub/sub rates must be positive and burst must be at least 67584 bytes")
+			}
+			return run(ctx, cmd.String("socket"), routes, limits)
 		},
 	}
 }
