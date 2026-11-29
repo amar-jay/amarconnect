@@ -46,11 +46,14 @@ func generateCommand() *cli.Command {
 
 func generate(path string, required bool) error {
 	var config struct {
-		Network  map[string]any
-		Socket   string
-		Services map[string]string
-		PubSub   map[string]int
-		Codegen  struct{ Targets []target }
+		LocalSocket    string         `toml:"local_socket"`
+		ServiceAliases map[string]any `toml:"service_aliases"`
+		TopicAliases   map[string]any `toml:"topic_aliases"`
+		Network        map[string]any
+		Socket         string
+		Services       map[string]string
+		PubSub         map[string]int
+		Codegen        struct{ Targets []target }
 	}
 	f, err := os.Open(path)
 	if err == nil {
