@@ -36,8 +36,8 @@ for device in a b; do
         --entrypoint /demo/connectd "$image" --config /demo/project/project.toml >/dev/null
 done
 
-docker exec -d "$a" /demo/hellod serve
-docker exec -d "$b" /demo/wifid serve
+docker exec -d "$a" /demo/hellod serve --config /demo/project/project.toml
+docker exec -d "$b" /demo/wifid serve --config /demo/project/project.toml
 docker exec -d "$b" /demo/motiond publish
 
 read_status() {

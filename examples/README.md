@@ -27,6 +27,10 @@ go -C examples/b run ./wifid serve
 go -C examples/b run ./motiond publish
 ```
 
+The `hellod serve` and `wifid serve` commands load `project.toml` from their
+working directory. Use `--config` to select another file. If you override a
+service socket with `--socket`, the broker's route must point at that socket.
+
 Once motiond has published a sample, run:
 
 ```sh

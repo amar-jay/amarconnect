@@ -21,7 +21,7 @@ func main() {
 	os.Exit(cliapp.Run(&cli.Command{
 		Name: "hellod",
 		Commands: []*cli.Command{
-			{Name: "serve", Flags: []cli.Flag{&cli.StringFlag{Name: "socket", Value: "/tmp/amarconnect-a-hellod.sock"}, &cli.StringFlag{Name: "broker", Value: "/tmp/amarconnect-a.sock", Usage: "connectd socket for downstream calls"}}, Action: serve},
+			{Name: "serve", Flags: []cli.Flag{&cli.StringFlag{Name: "config", Value: "project.toml"}, &cli.StringFlag{Name: "socket", Usage: "Override the hello service socket"}, &cli.StringFlag{Name: "broker", Usage: "Override the broker socket for downstream calls"}}, Action: serve},
 			{Name: "status", Usage: "Read Wi-Fi and motion state through hellod", Flags: []cli.Flag{&cli.StringFlag{Name: "socket", Value: "/tmp/amarconnect-a.sock"}}, Action: status},
 			{Name: "demo", Flags: []cli.Flag{&cli.StringFlag{Name: "socket", Value: "/tmp/amarconnect-a.sock"}}, Action: runDemo},
 		},
@@ -29,19 +29,24 @@ func main() {
 }
 
 func serve(ctx context.Context, cmd *cli.Command) error {
-	return transport.ServeUnix(ctx, cmd.String("socket"), func(ctx context.Context, req transport.Message, send func(transport.Message) error) error {
-		if req.Kind != transport.KindHandle {
-			return &transport.ReplyError{Code: transport.ErrorCodeInvalidArgument, Message: "expected a service request"}
-		}
-		switch req.Operation {
-		case operationGreet:
-			return HandleGreet(ctx, req, send, func(_ context.Context, request *demotypes.GreetingRequestT) (*demotypes.GreetingReplyT, error) {
-				return &demotypes.GreetingReplyT{Greeting: "Hello, " + request.Name + "!"}, nil
-			})
-		case "status":
-			return statusReply(ctx, cmd.String("broker"), send)
-		default:
-			return &transport.ReplyError{Code: transport.ErrorCodeUnsupported, Message: "unknown hello operation"}
+	options := transport.UnixServeOptions{
+		ConfigPath: cmd.String("config"), ServiceSocket: cmd.String("socket"), BrokerSocket: cmd.String("broker"),
+	}
+	return transport.ServeUnixConfigured(ctx, "hello", options, func(ctx context.Context, sockets transport.ProjectSockets) transport.RequestHandler {
+		return func(ctx context.Context, req transport.Message, send func(transport.Message) error) error {
+			if req.Kind != transport.KindHandle {
+				return &transport.ReplyError{Code: transport.ErrorCodeInvalidArgument, Message: "expected a service request"}
+			}
+			switch req.Operation {
+			case operationGreet:
+				return HandleGreet(ctx, req, send, func(_ context.Context, request *demotypes.GreetingRequestT) (*demotypes.GreetingReplyT, error) {
+					return &demotypes.GreetingReplyT{Greeting: "Hello, " + request.Name + "!"}, nil
+				})
+			case "status":
+				return statusReply(ctx, sockets.Socket, send)
+			default:
+				return &transport.ReplyError{Code: transport.ErrorCodeUnsupported, Message: "unknown hello operation"}
+			}
 		}
 	})
 }

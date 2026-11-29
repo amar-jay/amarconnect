@@ -33,15 +33,58 @@ func Serve(ctx context.Context, listener net.Listener, handle func(context.Conte
 	return transport.Serve(ctx, listener, handle)
 }
 
-// ServeUnix opens a Unix socket at path, serves requests, and removes the
-// socket when serving ends. It does not remove a socket already at path.
-func ServeUnix(ctx context.Context, path string, handle func(context.Context, Message, func(Message) error) error) error {
+// ServeUnix loads project.toml and serves the named service on its configured
+// Unix socket. The socket is removed when serving ends.
+func ServeUnix(ctx context.Context, service string, handle func(context.Context, Message, func(Message) error) error) error {
+	return ServeUnixConfigured(ctx, service, UnixServeOptions{}, func(context.Context, ProjectSockets) RequestHandler {
+		return handle
+	})
+}
+
+// RequestHandler handles a message and sends its reply.
+type RequestHandler func(context.Context, Message, func(Message) error) error
+
+// UnixServeOptions overrides configuration for a single service process.
+type UnixServeOptions struct {
+	ConfigPath, ServiceSocket, BrokerSocket string
+}
+
+// ServeUnixConfigured loads project configuration and binds the service socket
+// before calling setup. The setup context ends when serving stops.
+func ServeUnixConfigured(ctx context.Context, service string, options UnixServeOptions, setup func(context.Context, ProjectSockets) RequestHandler) error {
+	configPath := options.ConfigPath
+	if configPath == "" {
+		configPath = "project.toml"
+	}
+	sockets, err := LoadProjectSockets(configPath)
+	if err != nil {
+		return err
+	}
+	if options.ServiceSocket != "" {
+		if sockets.Services == nil {
+			sockets.Services = make(map[string]string)
+		}
+		sockets.Services[service] = options.ServiceSocket
+	}
+	if options.BrokerSocket != "" {
+		sockets.Socket = options.BrokerSocket
+	}
+	if err := sockets.Validate(); err != nil {
+		return err
+	}
+	path, err := sockets.ServiceSocket(service)
+	if err != nil {
+		return err
+	}
 	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
 	if err != nil {
 		return err
 	}
 	defer listener.Close()
-	return Serve(ctx, listener, handle)
+
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	return Serve(ctx, listener, setup(ctx, sockets))
 }
 
 // Kind identifies an envelope operation.

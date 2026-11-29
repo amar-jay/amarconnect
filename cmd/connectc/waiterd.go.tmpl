@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -13,6 +14,15 @@ import (
 )
 
 func main() {
+	if len(os.Args) == 2 && (os.Args[1] == "--help" || os.Args[1] == "-h") {
+		fmt.Println("usage: waiterd")
+		fmt.Println("Serve fork requests using project.toml in the current directory.")
+		return
+	}
+	if len(os.Args) != 1 {
+		fmt.Fprintln(os.Stderr, "usage: waiterd")
+		os.Exit(2)
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if err := serve(ctx); err != nil {
@@ -22,17 +32,8 @@ func main() {
 }
 
 func serve(ctx context.Context) error {
-	sockets, err := amarconnect.LoadProjectSockets("project.toml")
-	if err != nil {
-		return err
-	}
-	path, err := sockets.ServiceSocket("waiter")
-	if err != nil {
-		return err
-	}
-
 	var table table
-	return amarconnect.ServeUnix(ctx, path, func(ctx context.Context, msg amarconnect.Message, reply func(amarconnect.Message) error) error {
+	return amarconnect.ServeUnix(ctx, "waiter", func(ctx context.Context, msg amarconnect.Message, reply func(amarconnect.Message) error) error {
 		return HandleForks(ctx, msg, reply, table.handle)
 	})
 }

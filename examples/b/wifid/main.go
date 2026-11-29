@@ -65,8 +65,9 @@ func main() {
 		Name: "wifid",
 		Commands: []*cli.Command{
 			{Name: "serve", Flags: []cli.Flag{
-				socketFlag("/tmp/amarconnect-b-wifid.sock"),
-				&cli.StringFlag{Name: "broker", Value: "/tmp/amarconnect-b.sock", Usage: "Broker socket for publishing state"},
+				&cli.StringFlag{Name: "config", Value: "project.toml"},
+				&cli.StringFlag{Name: "socket", Usage: "Override the Wi-Fi service socket"},
+				&cli.StringFlag{Name: "broker", Usage: "Override the broker socket for publishing state"},
 			}, Action: serve},
 			{Name: "watch", Usage: "Watch Wi-Fi state and freshness", Flags: []cli.Flag{
 				socketFlag("/tmp/amarconnect-b.sock"),
@@ -85,16 +86,19 @@ func socketFlag(path string) cli.Flag {
 }
 
 func serve(ctx context.Context, cmd *cli.Command) error {
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	p := &provider{changes: make(chan struct{}, 1)}
-	go func() {
-		err := MaintainWifiStatusState(ctx, cmd.String("broker"), time.Minute, p.changes, p.status)
-		if err != nil && ctx.Err() == nil {
-			slog.Error("Wi-Fi state publisher stopped", "error", err)
-		}
-	}()
-	return transport.ServeUnix(ctx, cmd.String("socket"), p.Handle)
+	options := transport.UnixServeOptions{
+		ConfigPath: cmd.String("config"), ServiceSocket: cmd.String("socket"), BrokerSocket: cmd.String("broker"),
+	}
+	return transport.ServeUnixConfigured(ctx, "wifi", options, func(ctx context.Context, sockets transport.ProjectSockets) transport.RequestHandler {
+		p := &provider{changes: make(chan struct{}, 1)}
+		go func() {
+			err := MaintainWifiStatusState(ctx, sockets.Socket, time.Minute, p.changes, p.status)
+			if err != nil && ctx.Err() == nil {
+				slog.Error("Wi-Fi state publisher stopped", "error", err)
+			}
+		}()
+		return p.Handle
+	})
 }
 
 func call(ctx context.Context, cmd *cli.Command) error {
