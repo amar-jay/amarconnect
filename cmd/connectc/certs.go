@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"amarconnect/internal/openssl"
+	"github.com/amar-jay/amarconnect/internal/openssl"
 	"github.com/urfave/cli/v3"
 )
 

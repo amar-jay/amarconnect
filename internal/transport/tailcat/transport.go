@@ -15,7 +15,7 @@ import (
 	"sync"
 	"time"
 
-	"amarconnect/internal/transport"
+	"github.com/amar-jay/amarconnect/internal/transport"
 	"github.com/tailscale/tailcat"
 	"tailscale.com/types/key"
 )

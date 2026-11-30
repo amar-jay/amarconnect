@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"amarconnect/api/frame"
+	"github.com/amar-jay/amarconnect/api/frame"
 )
 
 const StreamPeerProtocol = "amarconnect/1"

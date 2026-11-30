@@ -5,8 +5,8 @@ import (
 	"io"
 	"net"
 
-	"amarconnect/api/frame"
-	"amarconnect/internal/transport"
+	"github.com/amar-jay/amarconnect/api/frame"
+	"github.com/amar-jay/amarconnect/internal/transport"
 )
 
 // Message is the envelope used by generated messaging bindings.

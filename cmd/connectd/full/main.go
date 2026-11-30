@@ -4,9 +4,9 @@ package main
 import (
 	"os"
 
-	"amarconnect/cmd/connectd/app"
-	"amarconnect/internal/transport/quic"
-	"amarconnect/internal/transport/tailcat"
+	"github.com/amar-jay/amarconnect/cmd/connectd/app"
+	"github.com/amar-jay/amarconnect/internal/transport/quic"
+	"github.com/amar-jay/amarconnect/internal/transport/tailcat"
 )
 
 func main() {

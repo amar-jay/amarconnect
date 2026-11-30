@@ -5,7 +5,7 @@ package {{.Package}}
 import (
 	"context"
  {{if .StateTopic}}"time"{{end}}
-	transport "amarconnect"
+	transport "github.com/amar-jay/amarconnect"
 	payload {{printf "%q" .Import}}
 	{{if or .Topic .Handler .RequestType .StateTopic}}flatbuffers "github.com/google/flatbuffers/go"{{end}}
 )

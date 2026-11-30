@@ -1,9 +1,9 @@
-module amarconnect/internal/transport/quic
+module github.com/amar-jay/amarconnect/internal/transport/quic
 
 go 1.26.0
 
 require (
-	amarconnect v0.0.0
+	github.com/amar-jay/amarconnect v0.0.0
 	github.com/quic-go/quic-go v0.66.0
 )
 
@@ -14,4 +14,4 @@ require (
 	golang.org/x/sys v0.47.0 // indirect
 )
 
-replace amarconnect => ../../..
+replace github.com/amar-jay/amarconnect => ../../..

@@ -24,7 +24,7 @@ waiter's reply. Point the project at your Amarconnect checkout, generate the
 bindings, and build:
 
 ```sh
-go mod edit -require=amarconnect@v0.0.0 -replace=amarconnect=/path/to/amarconnect
+go mod edit -require=github.com/amar-jay/amarconnect@v0.0.0 -replace=github.com/amar-jay/amarconnect=/path/to/amarconnect
 make bindings
 go mod tidy
 make
@@ -107,7 +107,7 @@ package = "main"
 
 [[codegen.targets.bindings]]
 name = "WifiStatus"
-import = "amarconnect/examples/a/gen/demo"
+import = "github.com/amar-jay/amarconnect/examples/a/gen/demo"
 type = "WifiState"
 service = "wifi"
 operation = "status"

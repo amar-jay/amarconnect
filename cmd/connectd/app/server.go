@@ -8,10 +8,10 @@ import (
 	"log/slog"
 	"net"
 
-	"amarconnect/api/frame"
-	"amarconnect/internal/messaging"
-	"amarconnect/internal/peers"
-	"amarconnect/internal/transport"
+	"github.com/amar-jay/amarconnect/api/frame"
+	"github.com/amar-jay/amarconnect/internal/messaging"
+	"github.com/amar-jay/amarconnect/internal/peers"
+	"github.com/amar-jay/amarconnect/internal/transport"
 )
 
 var _ peers.Transport = (*peers.PeerRPC)(nil)

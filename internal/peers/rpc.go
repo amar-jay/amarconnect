@@ -12,9 +12,9 @@ import (
 	"sync"
 	"time"
 
-	"amarconnect/api/frame"
-	"amarconnect/internal/transport"
-	"amarconnect/internal/transport/tcptls"
+	"github.com/amar-jay/amarconnect/api/frame"
+	"github.com/amar-jay/amarconnect/internal/transport"
+	"github.com/amar-jay/amarconnect/internal/transport/tcptls"
 )
 
 const (

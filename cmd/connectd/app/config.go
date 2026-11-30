@@ -5,9 +5,9 @@ import (
 	"os"
 	"path/filepath"
 
-	"amarconnect"
-	"amarconnect/internal/messaging"
-	"amarconnect/internal/peers"
+	"github.com/amar-jay/amarconnect"
+	"github.com/amar-jay/amarconnect/internal/messaging"
+	"github.com/amar-jay/amarconnect/internal/peers"
 	"github.com/pelletier/go-toml/v2"
 )
 

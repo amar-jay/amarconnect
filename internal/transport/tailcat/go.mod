@@ -1,9 +1,9 @@
-module amarconnect/internal/transport/tailcat
+module github.com/amar-jay/amarconnect/internal/transport/tailcat
 
 go 1.27.4
 
 require (
-	amarconnect v0.0.0
+	github.com/amar-jay/amarconnect v0.0.0
 	github.com/tailscale/tailcat v0.8.0
 	tailscale.com v1.105.0-pre.0.20261118173401-6a92f86aceb2
 )
@@ -59,4 +59,4 @@ require (
 	gvisor.dev/gvisor v0.0.0-20261117040555-0303b2605d5e // indirect
 )
 
-replace amarconnect => ../../..
+replace github.com/amar-jay/amarconnect => ../../..

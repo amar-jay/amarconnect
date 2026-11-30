@@ -1,4 +1,4 @@
-module amarconnect
+module github.com/amar-jay/amarconnect
 
 go 1.26.0
 

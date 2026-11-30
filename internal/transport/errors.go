@@ -8,7 +8,7 @@ import (
 	"net"
 	"time"
 
-	"amarconnect/api/frame"
+	"github.com/amar-jay/amarconnect/api/frame"
 )
 
 // ReplyError carries a machine-readable failure code and a diagnostic message.

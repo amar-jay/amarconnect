@@ -10,7 +10,7 @@ import (
 	"net"
 	"time"
 
-	"amarconnect/api/frame"
+	"github.com/amar-jay/amarconnect/api/frame"
 	flatbuffers "github.com/google/flatbuffers/go"
 )
 

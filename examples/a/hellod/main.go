@@ -9,10 +9,10 @@ import (
 	"strings"
 	"time"
 
-	transport "amarconnect"
-	demotypes "amarconnect/examples/a/gen/demo"
-	"amarconnect/examples/a/gen/device"
-	"amarconnect/internal/cliapp"
+	transport "github.com/amar-jay/amarconnect"
+	demotypes "github.com/amar-jay/amarconnect/examples/a/gen/demo"
+	"github.com/amar-jay/amarconnect/examples/a/gen/device"
+	"github.com/amar-jay/amarconnect/internal/cliapp"
 	flatbuffers "github.com/google/flatbuffers/go"
 	"github.com/urfave/cli/v3"
 )

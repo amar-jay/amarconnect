@@ -1,8 +1,8 @@
 package peers
 
 import (
-	"amarconnect/api/frame"
-	"amarconnect/internal/transport"
+	"github.com/amar-jay/amarconnect/api/frame"
+	"github.com/amar-jay/amarconnect/internal/transport"
 	"slices"
 	"strings"
 )

@@ -8,7 +8,7 @@ import (
 	"syscall"
 	"time"
 
-	"amarconnect/api/frame"
+	"github.com/amar-jay/amarconnect/api/frame"
 )
 
 type connectionBudgetKey struct{}

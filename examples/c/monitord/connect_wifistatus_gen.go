@@ -3,8 +3,8 @@
 package main
 
 import (
-	transport "amarconnect"
-	payload "amarconnect/examples/c/gen/demo"
+	transport "github.com/amar-jay/amarconnect"
+	payload "github.com/amar-jay/amarconnect/examples/c/gen/demo"
 	"context"
 	flatbuffers "github.com/google/flatbuffers/go"
 	"time"

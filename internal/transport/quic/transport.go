@@ -10,7 +10,7 @@ import (
 	"syscall"
 	"time"
 
-	"amarconnect/internal/transport"
+	"github.com/amar-jay/amarconnect/internal/transport"
 	quicgo "github.com/quic-go/quic-go"
 )
 

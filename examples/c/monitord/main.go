@@ -9,8 +9,8 @@ import (
 	"os"
 	"time"
 
-	"amarconnect"
-	"amarconnect/internal/cliapp"
+	"github.com/amar-jay/amarconnect"
+	"github.com/amar-jay/amarconnect/internal/cliapp"
 	"github.com/urfave/cli/v3"
 )
 

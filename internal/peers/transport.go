@@ -3,7 +3,7 @@ package peers
 import (
 	"context"
 
-	"amarconnect/internal/transport"
+	"github.com/amar-jay/amarconnect/internal/transport"
 )
 
 // Transport exchanges unary messages with configured peers. Serve must pass

@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"os"
 
-	"amarconnect/internal/cliapp"
+	"github.com/amar-jay/amarconnect/internal/cliapp"
 	"github.com/urfave/cli/v3"
 )
 

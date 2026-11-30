@@ -1,11 +1,11 @@
-module amarconnect/cmd/connectd/full
+module github.com/amar-jay/amarconnect/cmd/connectd/full
 
 go 1.27.4
 
 require (
-	amarconnect v0.0.0
-	amarconnect/internal/transport/quic v0.0.0
-	amarconnect/internal/transport/tailcat v0.0.0
+	github.com/amar-jay/amarconnect v0.0.0
+	github.com/amar-jay/amarconnect/internal/transport/quic v0.0.0
+	github.com/amar-jay/amarconnect/internal/transport/tailcat v0.0.0
 )
 
 require (
@@ -64,8 +64,8 @@ require (
 	tailscale.com v1.105.0-pre.0.20261118173401-6a92f86aceb2 // indirect
 )
 
-replace amarconnect => ../../..
+replace github.com/amar-jay/amarconnect => ../../..
 
-replace amarconnect/internal/transport/tailcat => ../../../internal/transport/tailcat
+replace github.com/amar-jay/amarconnect/internal/transport/tailcat => ../../../internal/transport/tailcat
 
-replace amarconnect/internal/transport/quic => ../../../internal/transport/quic
+replace github.com/amar-jay/amarconnect/internal/transport/quic => ../../../internal/transport/quic

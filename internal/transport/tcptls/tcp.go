@@ -9,7 +9,7 @@ import (
 	"syscall"
 	"time"
 
-	"amarconnect/internal/transport"
+	"github.com/amar-jay/amarconnect/internal/transport"
 )
 
 type tcpConnectError struct{ error }

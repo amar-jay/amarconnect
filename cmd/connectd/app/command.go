@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"path/filepath"
 
-	"amarconnect/internal/cliapp"
-	"amarconnect/internal/peers"
+	"github.com/amar-jay/amarconnect/internal/cliapp"
+	"github.com/amar-jay/amarconnect/internal/peers"
 	"github.com/urfave/cli/v3"
 )
 

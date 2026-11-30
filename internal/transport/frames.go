@@ -5,7 +5,7 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"amarconnect/api/frame"
+	"github.com/amar-jay/amarconnect/api/frame"
 )
 
 type frameBudgetKey struct{}

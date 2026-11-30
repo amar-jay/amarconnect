@@ -4,8 +4,8 @@ import (
 	"context"
 	"time"
 
-	"amarconnect/api/frame"
-	"amarconnect/internal/transport"
+	"github.com/amar-jay/amarconnect/api/frame"
+	"github.com/amar-jay/amarconnect/internal/transport"
 )
 
 func (s *Broker) watchBroker(ctx context.Context, send func(transport.Message) error) error {

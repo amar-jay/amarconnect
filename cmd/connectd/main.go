@@ -4,7 +4,7 @@ package main
 import (
 	"os"
 
-	"amarconnect/cmd/connectd/app"
+	"github.com/amar-jay/amarconnect/cmd/connectd/app"
 )
 
 func main() {

@@ -8,9 +8,9 @@ import (
 	"os"
 	"time"
 
-	transport "amarconnect"
-	"amarconnect/examples/b/gen/motion"
-	"amarconnect/internal/cliapp"
+	transport "github.com/amar-jay/amarconnect"
+	"github.com/amar-jay/amarconnect/examples/b/gen/motion"
+	"github.com/amar-jay/amarconnect/internal/cliapp"
 	"github.com/urfave/cli/v3"
 )
 

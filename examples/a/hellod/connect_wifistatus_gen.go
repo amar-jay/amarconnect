@@ -5,8 +5,8 @@ package main
 import (
 	"context"
 
-	transport "amarconnect"
-	payload "amarconnect/examples/a/gen/demo"
+	transport "github.com/amar-jay/amarconnect"
+	payload "github.com/amar-jay/amarconnect/examples/a/gen/demo"
 )
 
 func decodeWifiStatus(msg transport.Message) (value *payload.WifiStateT, err error) {

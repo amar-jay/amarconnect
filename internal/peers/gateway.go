@@ -5,8 +5,8 @@ import (
 	"context"
 	"log/slog"
 
-	"amarconnect/api/frame"
-	"amarconnect/internal/transport"
+	"github.com/amar-jay/amarconnect/api/frame"
+	"github.com/amar-jay/amarconnect/internal/transport"
 )
 
 type Gateway struct {

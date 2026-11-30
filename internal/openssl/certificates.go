@@ -11,7 +11,7 @@ import (
 	"strconv"
 	"strings"
 
-	"amarconnect/internal/transport"
+	"github.com/amar-jay/amarconnect/internal/transport"
 )
 
 // CreatePeerCertificates creates a fresh CA and a certificate and key for each
