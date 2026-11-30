@@ -7,12 +7,12 @@ import (
 )
 
 type OrientationT struct {
-	AtUnixNanos int64 `json:"at_unix_nanos"`
-	GyroAtUnixNanos int64 `json:"gyro_at_unix_nanos"`
-	AccelerationAtUnixNanos int64 `json:"acceleration_at_unix_nanos"`
-	RollRadians float64 `json:"roll_radians"`
-	PitchRadians float64 `json:"pitch_radians"`
-	YawRadians float64 `json:"yaw_radians"`
+	AtUnixNanos             int64   `json:"at_unix_nanos"`
+	GyroAtUnixNanos         int64   `json:"gyro_at_unix_nanos"`
+	AccelerationAtUnixNanos int64   `json:"acceleration_at_unix_nanos"`
+	RollRadians             float64 `json:"roll_radians"`
+	PitchRadians            float64 `json:"pitch_radians"`
+	YawRadians              float64 `json:"yaw_radians"`
 }
 
 func (t *OrientationT) Pack(builder *flatbuffers.Builder) flatbuffers.UOffsetT {

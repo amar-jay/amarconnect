@@ -7,7 +7,7 @@ import (
 )
 
 type AccelerationT struct {
-	AtUnixNanos int64 `json:"at_unix_nanos"`
+	AtUnixNanos             int64   `json:"at_unix_nanos"`
 	XMetersPerSecondSquared float64 `json:"x_meters_per_second_squared"`
 	YMetersPerSecondSquared float64 `json:"y_meters_per_second_squared"`
 	ZMetersPerSecondSquared float64 `json:"z_meters_per_second_squared"`

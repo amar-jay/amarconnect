@@ -7,19 +7,19 @@ import (
 )
 
 type StatusT struct {
-	EvaluatedAtUnixNanos int64 `json:"evaluated_at_unix_nanos"`
-	Level Level `json:"level"`
-	Reason string `json:"reason"`
-	WifiAvailable bool `json:"wifi_available"`
-	WifiEnabled bool `json:"wifi_enabled"`
-	AccelerationFresh bool `json:"acceleration_fresh"`
-	AccelerationAtUnixNanos int64 `json:"acceleration_at_unix_nanos"`
-	AccelerationZ float64 `json:"acceleration_z"`
-	OrientationFresh bool `json:"orientation_fresh"`
-	OrientationAtUnixNanos int64 `json:"orientation_at_unix_nanos"`
-	RollRadians float64 `json:"roll_radians"`
-	PitchRadians float64 `json:"pitch_radians"`
-	YawRadians float64 `json:"yaw_radians"`
+	EvaluatedAtUnixNanos    int64   `json:"evaluated_at_unix_nanos"`
+	Level                   Level   `json:"level"`
+	Reason                  string  `json:"reason"`
+	WifiAvailable           bool    `json:"wifi_available"`
+	WifiEnabled             bool    `json:"wifi_enabled"`
+	AccelerationFresh       bool    `json:"acceleration_fresh"`
+	AccelerationAtUnixNanos int64   `json:"acceleration_at_unix_nanos"`
+	AccelerationZ           float64 `json:"acceleration_z"`
+	OrientationFresh        bool    `json:"orientation_fresh"`
+	OrientationAtUnixNanos  int64   `json:"orientation_at_unix_nanos"`
+	RollRadians             float64 `json:"roll_radians"`
+	PitchRadians            float64 `json:"pitch_radians"`
+	YawRadians              float64 `json:"yaw_radians"`
 }
 
 func (t *StatusT) Pack(builder *flatbuffers.Builder) flatbuffers.UOffsetT {

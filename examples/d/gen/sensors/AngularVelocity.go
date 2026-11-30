@@ -7,7 +7,7 @@ import (
 )
 
 type AngularVelocityT struct {
-	AtUnixNanos int64 `json:"at_unix_nanos"`
+	AtUnixNanos       int64   `json:"at_unix_nanos"`
 	XRadiansPerSecond float64 `json:"x_radians_per_second"`
 	YRadiansPerSecond float64 `json:"y_radians_per_second"`
 	ZRadiansPerSecond float64 `json:"z_radians_per_second"`

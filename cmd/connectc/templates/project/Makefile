@@ -9,7 +9,7 @@ SCHEMAS := $(sort $(wildcard schema/*.fbs))
 
 DAEMONS := $(sort $(patsubst %/main.go,%,$(wildcard *d/main.go)))
 
-.PHONY: build schema bindings validate
+.PHONY: build bindings validate
 build:
 	@set -e; for daemon in $(DAEMONS); do \
 		mkdir -p "$(BIN_DIR)"; \
@@ -19,7 +19,7 @@ build:
 validate:
 	BIN_DIR="$(BIN_DIR)" $(CONNECTC) validate --config "$(CONFIG)"
 
-schema:
+bindings:
 	@set -eu; test -n "$(SCHEMAS)" || { echo "No FlatBuffers schemas found in schema/" >&2; exit 1; }; \
 	compiler="$(FLATC)"; \
 	if ! command -v "$$compiler" >/dev/null 2>&1; then \
@@ -40,6 +40,4 @@ schema:
 			install -D -m 0755 "$$tmp/flatc" "$$compiler"; \
 		fi; \
 	fi; \
-	"$$compiler" --go --gen-object-api -o gen $(SCHEMAS)
-bindings: schema
-	$(CONNECTC) generate
+	FLATC="$$compiler" BIN_DIR="$(BIN_DIR)" $(CONNECTC) generate --config "$(CONFIG)"

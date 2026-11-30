@@ -55,13 +55,13 @@ For `minimal`, run `go mod tidy`, `make validate`, and then `make`; no
 binding-generation step is needed.
 
 `make validate` runs `connectc validate` for the configured project file. It
-checks project configuration and peer policy, codegen
-targets, generated messaging bindings, the Go toolchain, and `flatc` when the
+checks project configuration and peer policy, codegen targets, generated
+FlatBuffers and messaging bindings, the Go toolchain, and `flatc` when the
 project has schemas. It compiles schemas into a temporary directory and does
 not modify project files. It uses `flatc` from PATH or the project's
 `$(BIN_DIR)/flatc` cache; `make bindings` can install the pinned compiler on
-supported Linux x86-64 systems. Run
-`connectc generate` or `make bindings` to create missing bindings.
+supported Linux x86-64 systems. Run `connectc generate` or `make bindings` to
+generate both kinds of bindings.
 
 ## Add a daemon
 
@@ -123,10 +123,14 @@ See the [systemd walkthrough](systemd.md) to run the scaffold as services.
 
 From a project directory, run `connectc makefile > Makefile` to create a
 Makefile for its payload schemas. Put `.fbs` files under `schema/` and run
-`make schema` there. The generated Go bindings and object types go under `gen/`. For this
-repository, use `make -C examples/b schema`. The generated Makefile uses
-`flatc` from PATH or an explicit `FLATC=/absolute/path/to/flatc`. On Linux
-x86-64 it can also download and verify the pinned GitHub release, then cache
+`make bindings` there. One `connectc generate` pipeline
+parses each schema with `flatc` reflection metadata, generates the FlatBuffers
+Go bindings and typed messaging helpers, and writes them under `gen/` and
+daemon directories. Schemas without `connect_*` metadata generate FlatBuffers
+bindings only.
+For this repository, use `make -C examples/b bindings`. The generated Makefile
+uses `flatc` from PATH or an explicit `FLATC=/absolute/path/to/flatc`. On
+Linux x86-64 it can download and verify the pinned GitHub release, then cache
 it in the project's `bin/` directory.
 
 The robot examples define their contracts under each project's
@@ -165,9 +169,10 @@ reply tables in the same file, use the reply as the root and set
 `connect_request`, callers send an empty request body. Topics have one payload
 type and generate publish, subscribe, and latest-value helpers.
 
-Run `connectc generate` from the project directory when FlatBuffers bindings
-already exist. Use `--config path/to/project.toml` to select a config and project
-directory. An explicit `[[codegen.targets]]` list replaces discovery. For
+`connectc generate` creates both FlatBuffers and messaging bindings from the
+schema files; it no longer requires a separate `flatc` generation step. Use
+`--config path/to/project.toml` to select a config and project directory. An
+explicit `[[codegen.targets]]` list replaces messaging-binding discovery. For
 example, to generate only a safety-status client in `operatord/`, include:
 
 ```toml

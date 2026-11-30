@@ -13,4 +13,5 @@ connectd --config project.toml
 ```
 
 Add schemas under `schema/` and service daemons in direct child directories
-ending in `d`. Then use `make bindings` to generate typed messaging helpers.
+ending in `d`. Then use `make bindings` to generate FlatBuffers and typed
+messaging Go bindings together.
