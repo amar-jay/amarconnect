@@ -1,91 +1,136 @@
-# Amarconnect examples
+# Example projects
 
-`a/` and `b/` emulate two devices on one Linux machine. A runs `hellod`.
-B runs `wifid` and `motiond`. Each has its own `project.toml`, schemas, and
-generated bindings, and Go module. Each module uses the repository root as
-a local Amarconnect dependency through its `go.mod`. Wi-Fi and motion schemas are copied into both projects
-because they are the contract shared over the network.
+`examples/` contains small, consumer-side Go projects that show how independent
+device daemons can use Amarconnect. They are illustrative projects, not part of
+the Amarconnect library or required services. Each device has its own Go module,
+`project.toml`, daemons, schemas, and generated bindings. The examples simulate
+robotics capabilities; they do not require hardware.
 
-[Example C](c/README.md) adds an independent `monitord` daemon and Go module.
-C reads B over embedded Tailcat while A continues to use TCP/TLS.
+Together, the three projects demonstrate local request/reply and pub/sub,
+recoverable state, transient telemetry, and authorized reads between devices:
 
-## Run A and B over TCP/TLS
+| Project | Daemons | What it illustrates |
+|---|---|---|
+| [`a/`](a/) — Device A | `hellod` | A local service and pub/sub demo, plus a client that combines Wi-Fi state and motion data read from B. |
+| [`b/`](b/) — Device B | `wifid`, `motiond` | A stateful Wi-Fi provider with a cached, recoverable snapshot, and a motion publisher whose newer samples supersede older ones. |
+| [`c/`](c/) — Device C | `monitord` | A separate monitoring client that reads B's Wi-Fi and motion data through the full broker's Tailcat fallback. |
 
-From the repository root, build and create the loopback demo certificates with OpenSSL 3 or later:
+Each device runs its own `connectd`; services communicate with that local
+broker over a Unix socket. A reads B over mutually authenticated TCP/TLS. C
+uses the full broker and is configured to exercise Tailcat when its direct TCP
+and QUIC paths are unavailable. The [Docker smoke test](smoke-test.sh) puts
+these projects in separate containers and routes C's Tailcat traffic through
+`relayd`.
+
+The Go modules currently use a local `replace` directive to build against the
+Amarconnect checkout at the repository root. This keeps the examples useful
+while developing the library; they are not standalone templates for publishing
+or installing an Amarconnect release.
+
+## Run A and B locally
+
+From the repository root, build the CLI and broker, generate a demo
+certificate bundle, and build the two projects:
 
 ```sh
 make build
-./bin/connectc certs --out examples/tls device-a.amarconnect.test device-b.amarconnect.test
+make connectd-lite
+./bin/connectc certs --out examples/tls \
+  device-a.amarconnect.test \
+  device-b.amarconnect.test
+make -C examples/a build
+make -C examples/b build
 ```
 
-Each device uses one broker socket. The `[services]` entries point at the
-request/reply daemons running on that device. Motiond publishes directly to
-B's broker, so it needs no local service entry.
+`connectc certs` creates a new CA and certificates for both brokers. Generate
+the complete bundle together; each project reads its certificate paths from
+`project.toml`.
 
-Start these commands in separate terminals:
+Start the brokers and daemons in separate terminals:
 
 ```sh
+# Terminal 1, repository root
 ./bin/connectd --config examples/a/project.toml
+
+# Terminal 2, repository root
 ./bin/connectd --config examples/b/project.toml
+
+# Terminal 3, repository root
 go -C examples/a run ./hellod serve
+
+# Terminals 4 and 5, repository root
 go -C examples/b run ./wifid serve
 go -C examples/b run ./motiond publish
 ```
 
-The daemons and their client commands read endpoints from `project.toml` in
-their working directory. Change `socket` for the broker endpoint or edit
-`[services]` for provider endpoints.
-
-Once motiond has published a sample, run:
+Then try the local greeting/pub-sub flow and the remote status read:
 
 ```sh
+go -C examples/a run ./hellod demo
 go -C examples/b run ./wifid enable
 go -C examples/a run ./hellod status
 ```
 
-Hellod uses A's broker socket and reads B's Wi-Fi state and latest motion
-sample through the aliases in A's config. Repeat the status call within 15
-seconds to reuse its TLS connection. B grants A only those two reads.
-Stopping B's broker makes the remote status call fail. A can still serve its
-own greeting demo with `go -C examples/a run ./hellod demo`.
+`hellod demo` exercises a local typed call, a subscription snapshot and update,
+and a latest-value read. `hellod status` combines a Wi-Fi call and the latest
+motion sample from B. To inspect B's state and telemetry directly, use
+`go -C examples/b run ./wifid watch` or
+`go -C examples/b run ./motiond watch`.
 
-Regenerate each project's bindings separately:
+This is a local-machine topology for trying the projects, not a production
+deployment recipe. The checked-in configs use loopback endpoints and
+demonstration certificates. For network configuration, peer permissions, and
+certificate guidance, see [`docs/network.md`](../docs/network.md).
 
-```sh
-make -C examples/a bindings CONNECTC=../../bin/connectc
-make -C examples/b bindings CONNECTC=../../bin/connectc
-```
+## Device C: remote monitoring
 
-The demo certificates are stored under the ignored `examples/tls/`
-directory. Reuse the matching bundle on subsequent runs. The loopback
-address in the example config simulates the network link between devices.
-See the [certificate guide](../docs/network.md#create-a-peer-certificate-bundle)
-for bundle options.
+C is a separate project and daemon; it is not a helper embedded in A or B.
+`monitord` reads B through C's local broker, so C remains an ordinary Amarconnect
+consumer while the broker selects a remote transport. Its config and receiver
+template are under [`c/`](c/). The repeatable setup for C's temporary
+credentials and relay map is handled by the smoke test rather than by a
+standalone manual runner.
 
 ## Run the smoke test in Docker
 
-From the repository root, with a local Docker daemon, Go 1.27.4 or later,
-Make, and OpenSSL 3 or later, run:
+From the repository root, run the full integration smoke test:
 
 ```sh
 sh examples/smoke-test.sh
 ```
 
-The script builds and runs A, B, and C in separate containers. A reads B's
-Wi-Fi and motion data over TCP/TLS, and C reads the same data over embedded
-Tailcat through `relayd`. B and C are on separate networks and start on
-different relays, which forces their traffic through the DERP mesh.
+It requires Go, Make, OpenSSL 3 or later, and a working local Docker daemon. The
+script builds all three projects, `connectd-full`, `connectc`, and `relayd`,
+then provisions temporary certificates and Tailcat identities. It runs the
+devices and relay infrastructure in containers and checks that:
 
-The script disconnects B from A's network, checks that A's local greeting
-and pub/sub still work, and verifies that C can still read B over Tailcat.
-It reconnects B and checks that A can read fresh status again. It also checks
-relay admission, revokes active sessions on both relays while authorized
-sessions stay open, reports cold and warm read times, and verifies failover and
-recovery without restarting either broker or changing the saved peer files.
-It publishes live DERP map changes to move both brokers to a new endpoint
-and checks that the previous route survives an invalid map. During the
-staggered move, it checks the first read after the receiver switches.
-Containers, networks, and temporary credentials are removed on exit.
+- A can read B over TCP/TLS, while C can read B through Tailcat and the DERP
+  relay mesh after its direct paths fail.
+- Local messaging continues during a peer-network outage, and A can read B
+  again after connectivity returns.
+- Relay admission rejects an unlisted node, and reloading the allowlist
+  revokes existing sessions without disconnecting other authorized sessions.
+- Devices follow managed DERP map updates, retain the last valid map when an
+  update is invalid, and recover when a relay is lost or returns.
 
-Set `GO` to select a Go executable or `DEMO_IMAGE` to override the default
-`debian:bookworm-slim` image.
+The test creates temporary containers, networks, and credentials, then removes
+them on exit. Set `GO` to select a Go executable or `DEMO_IMAGE` to choose a
+different container image.
+
+## Schemas and project walkthroughs
+
+Each project keeps its FlatBuffers schemas in `schema/` and checked-in generated
+bindings in `gen/` or beside its daemon code. If you change a schema, regenerate
+that project's bindings from the repository root:
+
+```sh
+make -C examples/a bindings CONNECTC=../../bin/connectc
+make -C examples/b bindings CONNECTC=../../bin/connectc
+make -C examples/c bindings CONNECTC=../../bin/connectc
+```
+
+See the individual [A](a/README.md), [B](b/README.md), and [C](c/README.md)
+walkthroughs for project-specific details. For a new project scaffold, start
+with [`docs/examples.md`](../docs/examples.md); the examples here are meant to
+show how consumer projects use the library, not to define the only way to
+structure an application.
