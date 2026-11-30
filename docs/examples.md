@@ -53,6 +53,21 @@ make
 For `minimal`, run `go mod tidy` and then `make`; no binding-generation step is
 needed.
 
+## Add a daemon
+
+From an initialized project, scaffold another signal-aware daemon:
+
+```sh
+connectc add daemon operator
+```
+
+This creates `operatord/main.go`; the trailing `d` is added automatically
+unless the name already ends in `d`. The command also accepts `--dir PATH` to
+target a project directory other than the current one. Daemons are discovered
+automatically by the generated Makefile, so `make` builds the new executable.
+The command refuses invalid names, non-Go project directories, and existing
+daemon directories rather than overwriting files.
+
 ### Dining Philosophers template
 
 The `dining` template creates `schema/forks.fbs` for typed acquire/release

@@ -19,7 +19,7 @@ const (
 	defaultInitTemplate = "minimal"
 )
 
-//go:embed templates/project
+//go:embed templates
 var projectTemplates embed.FS
 
 type initTemplate struct {
