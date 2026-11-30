@@ -1,6 +1,5 @@
-//go:build connectd_full
-
-package peerrpc
+// Package quic implements the QUIC peer transport.
+package quic
 
 import (
 	"context"
@@ -12,16 +11,28 @@ import (
 	"time"
 
 	"amarconnect/internal/transport"
-	"github.com/quic-go/quic-go"
+	quicgo "github.com/quic-go/quic-go"
 )
 
-const QUICAvailable = true
+const (
+	quicPeerProtocol = "amarconnect-quic/1"
+	peerTimeout      = 5 * time.Second
+)
 
-const quicPeerProtocol = "amarconnect-quic/1"
+type peerTransport struct {
+	listen   string
+	tls      *transport.PeerTLS
+	identify func([]string) (string, error)
+}
+
+// New builds a QUIC peer transport with the broker's credentials.
+func New(listen string, credentials *transport.PeerTLS, identify func([]string) (string, error)) transport.QUICTransport {
+	return peerTransport{listen: listen, tls: credentials, identify: identify}
+}
 
 type quicStream struct {
-	*quic.Stream
-	conn *quic.Conn
+	*quicgo.Stream
+	conn *quicgo.Conn
 }
 
 func (s quicStream) LocalAddr() net.Addr  { return s.conn.LocalAddr() }
@@ -35,26 +46,26 @@ type quicConnectError struct{ error }
 
 func (e quicConnectError) Unwrap() error { return e.error }
 
-func canFallbackQUIC(err error) bool {
+func (peerTransport) CanFallback(err error) bool {
 	var connectErr quicConnectError
 	var dnsErr *net.DNSError
 	if !errors.As(err, &connectErr) || errors.As(err, &dnsErr) {
 		return false
 	}
-	var handshakeTimeout *quic.HandshakeTimeoutError
+	var handshakeTimeout *quicgo.HandshakeTimeoutError
 	return errors.As(err, &handshakeTimeout) || errors.Is(err, context.DeadlineExceeded) ||
 		errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, syscall.ENETUNREACH) ||
 		errors.Is(err, syscall.EHOSTUNREACH) || errors.Is(err, syscall.ETIMEDOUT)
 }
 
-func (t *peerTLS) dialQUIC(ctx context.Context, address, identity string, timeout time.Duration) (net.Conn, error) {
+func (p peerTransport) Dial(ctx context.Context, endpoint, identity string, timeout time.Duration) (net.Conn, error) {
 	return transport.Dial(ctx, func() (net.Conn, error) {
 		dialCtx := ctx
 		cancel := func() {}
 		if timeout > 0 {
 			dialCtx, cancel = context.WithTimeout(ctx, timeout)
 		}
-		conn, err := quic.DialAddr(dialCtx, address, t.clientConfig(identity, quicPeerProtocol), &quic.Config{
+		conn, err := quicgo.DialAddr(dialCtx, endpoint, p.tls.ClientConfig(identity, quicPeerProtocol), &quicgo.Config{
 			MaxIncomingStreams:    -1,
 			MaxIncomingUniStreams: -1,
 		})
@@ -71,15 +82,16 @@ func (t *peerTLS) dialQUIC(ctx context.Context, address, identity string, timeou
 	})
 }
 
-func (p *PeerRPC) serveQUIC(ctx context.Context, slots chan struct{}, handler transport.PeerHandler) error {
-	config := p.tls.config.Clone()
-	config.NextProtos = []string{quicPeerProtocol}
-	config.ClientAuth = tls.RequireAndVerifyClientCert
+func (p peerTransport) Serve(ctx context.Context, slots chan struct{}, handler transport.PeerHandler) error {
+	if p.listen == "" {
+		return nil
+	}
+	config := p.tls.ServerConfig(quicPeerProtocol)
 	config.VerifyConnection = func(state tls.ConnectionState) error {
 		_, err := p.identifyQUIC(state)
 		return err
 	}
-	listener, err := quic.ListenAddr(p.quicListen, config, &quic.Config{
+	listener, err := quicgo.ListenAddr(p.listen, config, &quicgo.Config{
 		HandshakeIdleTimeout:       peerTimeout,
 		MaxIdleTimeout:             peerTimeout,
 		MaxIncomingStreams:         1,
@@ -120,15 +132,15 @@ func (p *PeerRPC) serveQUIC(ctx context.Context, slots chan struct{}, handler tr
 	}
 }
 
-func (p *PeerRPC) identifyQUIC(state tls.ConnectionState) (string, error) {
-	names, err := verifiedDNSNames(state, quicPeerProtocol)
+func (p peerTransport) identifyQUIC(state tls.ConnectionState) (string, error) {
+	names, err := transport.VerifiedDNSNames(state, quicPeerProtocol)
 	if err != nil {
 		return "", err
 	}
 	return p.identify(names)
 }
 
-func (p *PeerRPC) serveQUICConnection(ctx context.Context, conn *quic.Conn, handler transport.PeerHandler) {
+func (p peerTransport) serveQUICConnection(ctx context.Context, conn *quicgo.Conn, handler transport.PeerHandler) {
 	peer, err := p.identifyQUIC(conn.ConnectionState().TLS)
 	if err != nil {
 		return

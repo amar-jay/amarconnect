@@ -1,9 +1,10 @@
 GO ?= go
 BIN_DIR ?= bin
 FLATC ?= flatc
+FULL_MODULES := internal/transport/quic internal/transport/tailcat cmd/connectd/full
 COMMANDS := $(patsubst cmd/%/,%,$(wildcard cmd/*/))
 
-.PHONY: all build build-lite build-full test vet fmt tidy schema clean help
+.PHONY: all build build-lite build-full test test-full vet vet-full fmt tidy schema clean help
 
 all: build
 
@@ -18,19 +19,23 @@ else
 	done
 endif
 
-build-lite:
+connectd-lite:
 	@mkdir -p "$(BIN_DIR)"
 	$(GO) build -o "$(BIN_DIR)/connectd-lite" ./cmd/connectd
 
-build-full:
+connectd-full:
 	@mkdir -p "$(BIN_DIR)"
-	GOWORK=off $(GO) -C cmd/connectd/full build -tags connectd_full -o "$(abspath $(BIN_DIR))/connectd-full" .
+	GOWORK=off $(GO) -C cmd/connectd/full build -o "$(abspath $(BIN_DIR))/connectd-full" .
 
 test:
-	$(GO) test ./...
+	@set -e; for module in $(FULL_MODULES); do \
+		GOWORK=off $(GO) -C "$$module" test ./...; \
+	done
 
 vet:
-	$(GO) vet ./...
+	@set -e; for module in $(FULL_MODULES); do \
+		GOWORK=off $(GO) -C "$$module" vet ./...; \
+	done
 
 fmt:
 	$(GO) fmt ./...
@@ -68,8 +73,10 @@ help:
 	@echo "build  Build cmd/<name>/ packages into $(BIN_DIR)/ (default)"
 	@echo "build-lite  Build connectd-lite with Unix and TCP/TLS"
 	@echo "build-full  Build connectd-full with QUIC and Tailcat (Go 1.27.4+)"
-	@echo "test   Run all tests"
-	@echo "vet    Run Go static checks"
+	@echo "test   Run tests in the root module"
+	@echo "test-full  Run tests in the full broker and transport modules"
+	@echo "vet    Run Go static checks in the root module"
+	@echo "vet-full   Run Go static checks in the full broker and transport modules"
 	@echo "fmt    Format Go packages"
 	@echo "tidy   Update module dependencies"
 	@echo "schema Regenerate FlatBuffers bindings (downloads flatc on Linux x86-64 if missing)"

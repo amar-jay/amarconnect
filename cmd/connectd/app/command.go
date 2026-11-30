@@ -7,18 +7,15 @@ import (
 
 	"amarconnect/internal/cliapp"
 	"amarconnect/internal/peers"
-	"amarconnect/internal/transport/peerrpc"
 	"github.com/urfave/cli/v3"
 )
 
-type TailcatFactory func(peers.Config, string) (peerrpc.Tailcat, error)
-
 // Run starts the shared broker command for either build.
-func Run(args []string, tailcat TailcatFactory) int {
-	return cliapp.Run(newCommand(tailcat), args)
+func Run(args []string, tailcat peers.TailcatFactory, quic peers.QUICFactory) int {
+	return cliapp.Run(newCommand(tailcat, quic), args)
 }
 
-func newCommand(tailcat TailcatFactory) *cli.Command {
+func newCommand(tailcat peers.TailcatFactory, quic peers.QUICFactory) *cli.Command {
 	name := "connectd"
 	if tailcat != nil {
 		name = "connectd-full"
@@ -40,7 +37,7 @@ func newCommand(tailcat TailcatFactory) *cli.Command {
 			if err != nil {
 				return err
 			}
-			return run(ctx, cfg, filepath.Dir(cmd.String("config")), tailcat)
+			return run(ctx, cfg, filepath.Dir(cmd.String("config")), tailcat, quic)
 		},
 	}
 }

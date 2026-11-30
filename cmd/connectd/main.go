@@ -8,5 +8,5 @@ import (
 )
 
 func main() {
-	os.Exit(app.Run(os.Args, nil))
+	os.Exit(app.Run(os.Args, nil, nil))
 }

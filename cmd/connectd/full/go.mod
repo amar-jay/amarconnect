@@ -4,8 +4,8 @@ go 1.27.4
 
 require (
 	amarconnect v0.0.0
-	github.com/tailscale/tailcat v0.8.0
-	tailscale.com v1.105.0-pre.0.20261118173401-6a92f86aceb2
+	amarconnect/internal/transport/quic v0.0.0
+	amarconnect/internal/transport/tailcat v0.0.0
 )
 
 require (
@@ -42,6 +42,7 @@ require (
 	github.com/tailscale/go-winio v0.0.0-20231025203758-c4f33415bf55 // indirect
 	github.com/tailscale/hujson v0.0.0-20260727124030-b80ff77dac4f // indirect
 	github.com/tailscale/peercred v0.0.0-20250107143737-35a0c7bd7edc // indirect
+	github.com/tailscale/tailcat v0.8.0 // indirect
 	github.com/tailscale/web-client-prebuilt v0.0.0-20260917222731-e0ed2d0d0fea // indirect
 	github.com/tailscale/wireguard-go v0.0.0-20261117232807-a1800e9c5305 // indirect
 	github.com/u-root/u-root v0.16.0 // indirect
@@ -60,6 +61,11 @@ require (
 	golang.zx2c4.com/wintun v0.0.0-20230126152724-0fa3db229ce2 // indirect
 	golang.zx2c4.com/wireguard/windows v1.0.1 // indirect
 	gvisor.dev/gvisor v0.0.0-20261117040555-0303b2605d5e // indirect
+	tailscale.com v1.105.0-pre.0.20261118173401-6a92f86aceb2 // indirect
 )
 
 replace amarconnect => ../../..
+
+replace amarconnect/internal/transport/tailcat => ../../../internal/transport/tailcat
+
+replace amarconnect/internal/transport/quic => ../../../internal/transport/quic

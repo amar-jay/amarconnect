@@ -1,4 +1,4 @@
-package main
+package tailcat
 
 import (
 	"context"
@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"os"
 	"path/filepath"
@@ -14,8 +15,7 @@ import (
 	"sync"
 	"time"
 
-	"amarconnect/internal/peers"
-	"amarconnect/internal/transport/peerrpc"
+	"amarconnect/internal/transport"
 	"github.com/tailscale/tailcat"
 	"tailscale.com/types/key"
 )
@@ -26,18 +26,17 @@ type tailcatPeer struct {
 }
 
 type tailcatTransport struct {
-	mu     sync.RWMutex
-	closed bool
-	server *tailcat.Server
-	port   uint16
-	peers  map[string]tailcatPeer
+	tls      *transport.PeerTLS
+	identify func([]string) (string, error)
+	mu       sync.RWMutex
+	closed   bool
+	server   *tailcat.Server
+	port     uint16
+	peers    map[string]tailcatPeer
 }
 
-func newTailcat(cfg peers.Config, dir string) (peerrpc.Tailcat, error) {
-	settings := cfg.Tailcat
-	if settings == nil {
-		return nil, errors.New("Tailcat peers require a [network.tailcat] table")
-	}
+// New configures the embedded Tailcat peer transport.
+func New(settings transport.TailcatConfig, dir string, credentials *transport.PeerTLS, identify func([]string) (string, error)) (transport.TailcatTransport, error) {
 	if (settings.ServerKeyFile == "") != (settings.ListenPort == 0) {
 		return nil, errors.New("Tailcat requires server_key_file and listen_port together")
 	}
@@ -49,23 +48,23 @@ func newTailcat(cfg peers.Config, dir string) (peerrpc.Tailcat, error) {
 		}
 		clientKey = identity.Private
 	}
-	backend := &tailcatTransport{port: settings.ListenPort, peers: make(map[string]tailcatPeer)}
+	backend := &tailcatTransport{tls: credentials, identify: identify, port: settings.ListenPort, peers: make(map[string]tailcatPeer)}
 	allowed := make(map[key.NodePublic]bool)
-	for name, peer := range cfg.Peers {
-		if peer.TailcatNodeKey != "" {
+	for name, peer := range settings.Routes {
+		if peer.NodeKey != "" {
 			var public key.NodePublic
-			if err := public.UnmarshalText([]byte(peer.TailcatNodeKey)); err != nil || public.IsZero() {
+			if err := public.UnmarshalText([]byte(peer.NodeKey)); err != nil || public.IsZero() {
 				return nil, fmt.Errorf("peer %q: invalid Tailcat node key", name)
 			}
 			allowed[public] = true
 		}
-		if peer.TailcatAddrFile == "" && peer.TailcatPort == 0 {
+		if peer.AddrFile == "" && peer.Port == 0 {
 			continue
 		}
-		if peer.TailcatAddrFile == "" || peer.TailcatPort == 0 || clientKey.IsZero() {
+		if peer.AddrFile == "" || peer.Port == 0 || clientKey.IsZero() {
 			return nil, fmt.Errorf("peer %q: Tailcat requires tailcat_addr_file, tailcat_port, and client_key_file", name)
 		}
-		data, err := readPrivateFile(dir, peer.TailcatAddrFile)
+		data, err := readPrivateFile(dir, peer.AddrFile)
 		if err != nil {
 			return nil, fmt.Errorf("peer %q: Tailcat address file: %w", name, err)
 		}
@@ -75,7 +74,7 @@ func newTailcat(cfg peers.Config, dir string) (peerrpc.Tailcat, error) {
 		}
 		backend.peers[name] = tailcatPeer{
 			client: &tailcat.Client{Server: address, Key: clientKey, Logf: discardTailcatLog},
-			port:   peer.TailcatPort,
+			port:   peer.Port,
 		}
 	}
 	if settings.ListenPort == 0 {
@@ -142,7 +141,7 @@ func readIdentity(dir, path string) (tailcat.PrivateKey, error) {
 	return identity, nil
 }
 
-func (t *tailcatTransport) Listen(ctx context.Context) (net.Listener, error) {
+func (t *tailcatTransport) listen(ctx context.Context) (net.Listener, error) {
 	t.mu.RLock()
 	defer t.mu.RUnlock()
 	if t.closed {
@@ -160,7 +159,7 @@ func (t *tailcatTransport) Listen(ctx context.Context) (net.Listener, error) {
 	return listener, nil
 }
 
-func (t *tailcatTransport) Dial(ctx context.Context, name string) (net.Conn, error) {
+func (t *tailcatTransport) dialTunnel(ctx context.Context, name string) (net.Conn, error) {
 	t.mu.RLock()
 	defer t.mu.RUnlock()
 	if t.closed {
@@ -171,6 +170,21 @@ func (t *tailcatTransport) Dial(ctx context.Context, name string) (net.Conn, err
 		return nil, errors.New("Tailcat peer is not configured")
 	}
 	return peer.client.DialTCPPort(ctx, peer.port)
+}
+
+func (t *tailcatTransport) Dial(ctx context.Context, endpoint, identity string, _ time.Duration) (net.Conn, error) {
+	return t.tls.DialTLS(ctx, identity, func() (net.Conn, error) {
+		return t.dialTunnel(ctx, endpoint)
+	})
+}
+
+func (t *tailcatTransport) Serve(ctx context.Context, slots chan struct{}, handler transport.PeerHandler) error {
+	listener, err := t.listen(ctx)
+	if err != nil || listener == nil {
+		return err
+	}
+	slog.Info("Tailcat peer listener ready")
+	return t.tls.ServeTLS(ctx, listener, slots, 5*time.Second, t.identify, transport.ServeTLSRequests(30*time.Second, handler))
 }
 
 func (t *tailcatTransport) Close() {

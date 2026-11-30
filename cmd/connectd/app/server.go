@@ -10,12 +10,11 @@ import (
 	"amarconnect/internal/messaging"
 	"amarconnect/internal/peers"
 	"amarconnect/internal/transport"
-	"amarconnect/internal/transport/peerrpc"
 )
 
-var _ peers.Transport = (*peerrpc.PeerRPC)(nil)
+var _ peers.Transport = (*peers.PeerRPC)(nil)
 
-func run(ctx context.Context, cfg config, configDir string, tailcatFactory TailcatFactory) error {
+func run(ctx context.Context, cfg config, configDir string, tailcatFactory peers.TailcatFactory, quicFactory peers.QUICFactory) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	ctx = transport.WithConnectionBudget(ctx, 256, 192)
@@ -24,29 +23,8 @@ func run(ctx context.Context, cfg config, configDir string, tailcatFactory Tailc
 	var gateway *peers.Gateway
 	if cfg.Network != nil {
 		config := cfg.Network
-		endpoints := make(map[string]peerrpc.PeerEndpoint, len(config.Peers))
-		for name, peer := range config.Peers {
-			if peer.TailcatAddress != "" {
-				return fmt.Errorf("peer %q: replace tailcat_address with tailcat_addr_file and tailcat_port", name)
-			}
-			endpoints[name] = peerrpc.PeerEndpoint{Address: peer.Address, QUICAddress: peer.QUICAddress, UseTailcat: peer.TailcatAddrFile != "", Identity: peer.Identity, MaxConnections: peer.MaxConnections}
-		}
-		var tailcat peerrpc.Tailcat
-		if config.UsesTailcat() {
-			if tailcatFactory == nil {
-				return fmt.Errorf("Tailcat requires connectd-full")
-			}
-			var err error
-			tailcat, err = tailcatFactory(*config, configDir)
-			if err != nil {
-				return err
-			}
-		}
-		network, err := peerrpc.NewPeerRPC(config.Listen, config.QUICListen, config.Certificate, config.PrivateKey, config.CA, configDir, endpoints, tailcat)
+		network, err := peers.NewPeerRPC(*config, configDir, tailcatFactory, quicFactory)
 		if err != nil {
-			if tailcat != nil {
-				tailcat.Close()
-			}
 			return fmt.Errorf("configure peer transport: %w", err)
 		}
 		gateway, err = peers.New(*config, network)

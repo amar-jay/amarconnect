@@ -1,4 +1,4 @@
-package peerrpc
+package peers
 
 import (
 	"context"
@@ -11,11 +11,11 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"amarconnect/api/frame"
 	"amarconnect/internal/transport"
+	"amarconnect/internal/transport/tcptls"
 )
 
 func validIdentity(name string) bool {
@@ -41,38 +41,32 @@ const (
 	serverIdle      = 30 * time.Second
 )
 
-// PeerEndpoint describes an mTLS peer's address and certificate identity.
-type PeerEndpoint struct {
-	Address, QUICAddress, Identity string
-	UseTailcat                     bool
-	MaxConnections                 int
-}
+// QUICFactory wires the full broker's QUIC implementation to shared credentials.
+type QUICFactory func(string, *transport.PeerTLS, func([]string) (string, error)) transport.QUICTransport
 
-// Tailcat provides the full build's embedded peer tunnel.
-type Tailcat interface {
-	Listen(context.Context) (net.Listener, error)
-	Dial(context.Context, string) (net.Conn, error)
-	Close()
-}
+// TailcatFactory connects the embedded tunnel to the broker's credentials.
+type TailcatFactory func(transport.TailcatConfig, string, *transport.PeerTLS, func([]string) (string, error)) (transport.TailcatTransport, error)
 
 // PeerRPC carries unary reads over TCP/TLS and configured fallbacks.
 type PeerRPC struct {
-	tailcat            Tailcat
-	listen, quicListen string
-	endpoints          map[string]PeerEndpoint
-	tls                *peerTLS
-	pool               *connectionPool
+	tcp       transport.PeerTransport
+	tailcat   transport.TailcatTransport
+	quic      transport.QUICTransport
+	endpoints map[string]Peer
+	pool      *connectionPool
 }
 
-func NewPeerRPC(listen, quicListen, certificate, privateKey, ca, dir string, endpoints map[string]PeerEndpoint, tailcat Tailcat) (*PeerRPC, error) {
-	if quicListen != "" && !QUICAvailable {
+func NewPeerRPC(cfg Config, dir string, newTailcat TailcatFactory, newQUIC QUICFactory) (*PeerRPC, error) {
+	quicListen := cfg.QUICListen
+
+	if quicListen != "" && newQUIC == nil {
 		return nil, fmt.Errorf("QUIC requires connectd-full")
 	}
 	if quicListen != "" && !validHostPort(quicListen, true) {
 		return nil, fmt.Errorf("quic_listen requires a UDP host:port address")
 	}
 	identities := make(map[string]bool)
-	for name, peer := range endpoints {
+	for name, peer := range cfg.Peers {
 		if name == "" || !validIdentity(peer.Identity) || identities[peer.Identity] {
 			return nil, fmt.Errorf("peer %q requires a unique lowercase DNS identity", name)
 		}
@@ -83,10 +77,13 @@ func NewPeerRPC(listen, quicListen, certificate, privateKey, ca, dir string, end
 		if peer.QUICAddress != "" && (peer.Address == "" || !validHostPort(peer.QUICAddress, false)) {
 			return nil, fmt.Errorf("peer %q: quic_address requires a UDP host:port and a TCP address", name)
 		}
-		if peer.UseTailcat && (tailcat == nil || peer.QUICAddress == "") {
-			return nil, fmt.Errorf("peer %q: Tailcat requires QUIC and Tailcat configuration", name)
+		if peer.TailcatAddress != "" {
+			return nil, fmt.Errorf("peer %q: replace tailcat_address with tailcat_addr_file and tailcat_port", name)
 		}
-		if peer.QUICAddress != "" && !QUICAvailable {
+		if (peer.TailcatAddrFile != "" || peer.TailcatPort != 0) && peer.QUICAddress == "" {
+			return nil, fmt.Errorf("peer %q: Tailcat requires quic_address", name)
+		}
+		if peer.QUICAddress != "" && newQUIC == nil {
 			return nil, fmt.Errorf("peer %q: QUIC requires connectd-full", name)
 		}
 		if peer.Address != "" {
@@ -96,17 +93,44 @@ func NewPeerRPC(listen, quicListen, certificate, privateKey, ca, dir string, end
 			}
 		}
 	}
+	usesTailcat := cfg.UsesTailcat()
+	if usesTailcat && newTailcat == nil {
+		return nil, fmt.Errorf("Tailcat requires connectd-full")
+	}
+	if usesTailcat && cfg.Tailcat == nil {
+		return nil, fmt.Errorf("Tailcat peers require a [network.tailcat] table")
+	}
 	path := func(name string) string {
 		if filepath.IsAbs(name) || name == "" {
 			return name
 		}
 		return filepath.Join(dir, name)
 	}
-	tls, err := loadPeerTLS(path(certificate), path(privateKey), path(ca))
+	tls, err := transport.LoadPeerTLS(path(cfg.Certificate), path(cfg.PrivateKey), path(cfg.CA))
 	if err != nil {
 		return nil, err
 	}
-	return &PeerRPC{tailcat: tailcat, listen: listen, quicListen: quicListen, endpoints: endpoints, tls: tls, pool: newConnectionPool(endpoints)}, nil
+	rpc := &PeerRPC{endpoints: cfg.Peers, pool: newConnectionPool(cfg.Peers)}
+	rpc.tcp = tcptls.New(cfg.Listen, tls, rpc.identify, peerTimeout, serverIdle)
+	if newQUIC != nil {
+		rpc.quic = newQUIC(quicListen, tls, rpc.identify)
+	}
+	if cfg.Tailcat != nil {
+		settings := transport.TailcatConfig{
+			ServerKeyFile: cfg.Tailcat.ServerKeyFile, ClientKeyFile: cfg.Tailcat.ClientKeyFile,
+			ListenPort: cfg.Tailcat.ListenPort, Routes: make(map[string]transport.TailcatRoute),
+		}
+		for name, peer := range cfg.Peers {
+			if peer.TailcatAddrFile != "" || peer.TailcatPort != 0 || peer.TailcatNodeKey != "" {
+				settings.Routes[name] = transport.TailcatRoute{AddrFile: peer.TailcatAddrFile, Port: peer.TailcatPort, NodeKey: peer.TailcatNodeKey}
+			}
+		}
+		rpc.tailcat, err = newTailcat(settings, dir, tls, rpc.identify)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return rpc, nil
 }
 
 func validHostPort(address string, listen bool) bool {
@@ -144,50 +168,26 @@ func (p *PeerRPC) identify(names []string) (string, error) {
 
 func (p *PeerRPC) Serve(ctx context.Context, handler transport.PeerHandler) error {
 	slots := make(chan struct{}, connectionLimit)
-	handleTLS := func(ctx context.Context, peer string, conn net.Conn) {
-		transport.ServePeerConn(ctx, conn, serverIdle, func(ctx context.Context, msg transport.Message, send func(transport.Message) error) error {
-			return handler(ctx, peer, msg, send)
-		})
-	}
 	var listeners sync.WaitGroup
-	start := func(name string, serve func() error) {
+	for _, entry := range []struct {
+		name string
+		link transport.PeerTransport
+	}{
+		{"tcp", p.tcp},
+		{"quic", p.quic},
+		{"tailcat", p.tailcat},
+	} {
+		if entry.link == nil {
+			continue
+		}
 		listeners.Go(func() {
-			if err := serve(); err != nil && ctx.Err() == nil {
-				slog.Error("peer listener failed", "transport", name, "error", err)
+			if err := entry.link.Serve(ctx, slots, handler); err != nil && ctx.Err() == nil {
+				slog.Error("peer listener failed", "transport", entry.name, "error", err)
 			}
-		})
-	}
-	if p.listen != "" {
-		start("tcp", func() error {
-			return p.tls.serveTCP(ctx, p.listen, slots, peerTimeout, p.identify, handleTLS)
-		})
-	}
-	if p.quicListen != "" {
-		start("quic", func() error { return p.serveQUIC(ctx, slots, handler) })
-	}
-	if p.tailcat != nil {
-		start("tailcat", func() error {
-			listener, err := p.tailcat.Listen(ctx)
-			if err != nil || listener == nil {
-				return err
-			}
-			slog.Info("Tailcat peer listener ready")
-			return p.tls.serveTLS(ctx, listener, slots, peerTimeout, p.identify, handleTLS)
 		})
 	}
 	listeners.Wait()
 	return nil
-}
-
-func canFallback(err error) bool {
-	var connectErr tcpConnectError
-	var dnsErr *net.DNSError
-	if !errors.As(err, &connectErr) || errors.As(err, &dnsErr) {
-		return false
-	}
-	return errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, syscall.ENETUNREACH) ||
-		errors.Is(err, syscall.EHOSTUNREACH) || errors.Is(err, syscall.ETIMEDOUT) ||
-		errors.Is(err, context.DeadlineExceeded)
 }
 
 func (p *PeerRPC) Exchange(ctx context.Context, name string, msg transport.Message) (transport.Message, error) {
@@ -206,20 +206,18 @@ func (p *PeerRPC) Exchange(ctx context.Context, name string, msg transport.Messa
 		if peer.QUICAddress != "" {
 			timeout = 2 * time.Second
 		}
-		conn, err := p.tls.dialTCP(ctx, peer.Address, peer.Identity, timeout)
-		if peer.QUICAddress != "" && ctx.Err() == nil && canFallback(err) {
+		conn, err := p.tcp.Dial(ctx, peer.Address, peer.Identity, timeout)
+		if peer.QUICAddress != "" && ctx.Err() == nil && tcptls.CanFallback(err) {
 			slog.Debug("trying QUIC peer fallback", "peer", name)
 			var quicTimeout time.Duration
-			if peer.UseTailcat {
+			if peer.TailcatAddrFile != "" {
 				quicTimeout = time.Second
 			}
-			conn, err = p.tls.dialQUIC(ctx, peer.QUICAddress, peer.Identity, quicTimeout)
-			if peer.UseTailcat && ctx.Err() == nil && canFallbackQUIC(err) {
+			conn, err = p.quic.Dial(ctx, peer.QUICAddress, peer.Identity, quicTimeout)
+			if peer.TailcatAddrFile != "" && ctx.Err() == nil && p.quic.CanFallback(err) {
 				slog.Debug("trying embedded Tailcat fallback", "peer", name)
 				viaTailcat = true
-				conn, err = p.tls.dialTLS(ctx, peer.Identity, func() (net.Conn, error) {
-					return p.tailcat.Dial(ctx, name)
-				})
+				conn, err = p.tailcat.Dial(ctx, name, peer.Identity, 0)
 			}
 		}
 		if err != nil {

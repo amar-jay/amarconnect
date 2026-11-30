@@ -1,4 +1,4 @@
-package peerrpc
+package peers
 
 import (
 	"context"
@@ -36,7 +36,7 @@ type connectionPool struct {
 	outbound chan struct{}
 }
 
-func newConnectionPool(peers map[string]PeerEndpoint) *connectionPool {
+func newConnectionPool(peers map[string]Peer) *connectionPool {
 	cp := &connectionPool{pools: make(map[string]*pool), outbound: make(chan struct{}, connectionLimit)}
 	for name, peer := range peers {
 		limit := peer.MaxConnections
