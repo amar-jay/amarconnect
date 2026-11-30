@@ -15,12 +15,18 @@ socket = "/run/amarconnect-broker/connectd.sock"
 waiter = "/run/amarconnect-waiter/waiter.sock"
 ```
 
-Validate the configuration with the broker build you plan to deploy. This
-check verifies configured peer credentials without opening listeners.
+From the project checkout, validate before building and installing it. This
+checks project configuration, peer policy, generated bindings, and required
+tools without starting the broker or modifying project files:
 
 ```sh
-sudo -u amarconnect /usr/local/bin/connectd --check-config --config /opt/amarconnect/project.toml
+cd /path/to/robot
+make validate
 ```
+
+The build host needs Go and, when schemas are present, `flatc`.
+The broker checks credential-file access when it starts; remote networking can
+remain unavailable while local messaging continues.
 
 Copy [connectd.service](../examples/systemd/connectd.service) and
 [waiterd.service](../examples/systemd/waiterd.service) into

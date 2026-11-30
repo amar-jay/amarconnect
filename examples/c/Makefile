@@ -4,16 +4,20 @@ GO ?= go
 FLATC ?= flatc
 BIN_DIR ?= bin
 CONNECTC ?= connectc
+CONFIG ?= project.toml
 SCHEMAS := $(sort $(wildcard schema/*.fbs))
 
 DAEMONS := $(sort $(patsubst %/main.go,%,$(wildcard *d/main.go)))
 
-.PHONY: build schema bindings
+.PHONY: build schema bindings validate
 build:
 	@set -e; for daemon in $(DAEMONS); do \
 		mkdir -p "$(BIN_DIR)"; \
 		$(GO) build -o "$(BIN_DIR)/$$daemon" "./$$daemon"; \
 	done
+
+validate:
+	BIN_DIR="$(BIN_DIR)" $(CONNECTC) validate --config "$(CONFIG)"
 
 schema:
 	@set -eu; test -n "$(SCHEMAS)" || { echo "No FlatBuffers schemas found in schema/" >&2; exit 1; }; \

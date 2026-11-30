@@ -71,6 +71,10 @@ func (config Config) validate() error {
 	return nil
 }
 
+func (config Config) Validate() error {
+	return config.validate()
+}
+
 func validReadOperation(value string) bool {
 	service, operation, ok := strings.Cut(value, "/")
 	return ok && service != "" && operation != "" && !strings.Contains(operation, "/")

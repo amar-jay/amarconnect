@@ -31,10 +31,11 @@ peer address makes that entry inbound-only. The exact DNS SAN identifies the pee
 even when its TCP address is an IP. TLS 1.3 and ALPN `amarconnect/1` are required.
 
 When upgrading a broker that has peer `allow_calls` entries, list each granted
-read operation in `network.read_calls` on the device that serves it. Verify
-the updated file with `connectd --check-config --config project.toml` using
-the new binary. Deploy the configuration with that binary since older brokers
-reject the new key. Topic grants continue to use `allow_topics`.
+read operation in `network.read_calls` on the device that serves it. Run
+`connectc validate --config project.toml` to check the updated configuration
+and peer policy before deployment. Deploy the configuration with the new
+broker since older brokers reject the new key. Topic grants continue to use
+`allow_topics`.
 
 ## Create a peer certificate bundle
 

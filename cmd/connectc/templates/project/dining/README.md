@@ -9,6 +9,7 @@ Generate bindings and build:
 ```sh
 make bindings
 go mod tidy
+make validate
 make
 ```
 

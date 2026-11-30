@@ -114,15 +114,24 @@ creates and removes its own networks, containers, and credentials.
 
 ## Build and inspect individual projects
 
-Each device is an independent Go module. Build its daemon binaries from the
-repository root:
+Each device is an independent Go module. Build `connectc`, validate each
+project, and then build its daemons from the repository root:
 
 ```sh
+make build
+make -C examples/a validate CONNECTC=../../bin/connectc
+make -C examples/b validate CONNECTC=../../bin/connectc
+make -C examples/c validate CONNECTC=../../bin/connectc
+make -C examples/d validate CONNECTC=../../bin/connectc
 make -C examples/a build
 make -C examples/b build
 make -C examples/c build
 make -C examples/d build
 ```
+
+For validation, Go and `flatc` must be available; set `FLATC=/path/to/flatc`
+if the compiler is not on `PATH`. Each project's `make bindings` target can
+cache the pinned compiler under its `bin/` directory on Linux x86-64.
 
 The checked-in project configs describe the broker endpoints and peer
 permissions. They use demonstration addresses and credentials; the smoke test

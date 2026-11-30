@@ -1,10 +1,13 @@
 # Minimal daemon project
 
 This starter contains one signal-aware daemon and the standard project
-configuration and Makefile. Run `make` to build it, then start `connectd` and
+configuration and Makefile. Validate and build it, then start `connectd` and
 the daemon in separate terminals:
 
 ```sh
+go mod tidy
+make validate
+make
 connectd --config project.toml
 ./bin/hellod
 ```

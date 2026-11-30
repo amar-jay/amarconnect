@@ -9,6 +9,7 @@ func newCommand() *cli.Command {
 		Commands: []*cli.Command{
 			initCommand(),
 			addCommand(),
+			validateCommand(),
 			generateCommand(),
 			certsCommand(),
 			makefileCommand(),

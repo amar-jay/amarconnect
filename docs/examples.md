@@ -42,16 +42,26 @@ connectc init --template service example.com/robot ./robot
 ```
 
 For `service`, `stateful`, and `dining`, generate the FlatBuffers and messaging
-bindings, then build:
+bindings, validate the project, then build:
 
 ```sh
 make bindings
 go mod tidy
+make validate
 make
 ```
 
-For `minimal`, run `go mod tidy` and then `make`; no binding-generation step is
-needed.
+For `minimal`, run `go mod tidy`, `make validate`, and then `make`; no
+binding-generation step is needed.
+
+`make validate` runs `connectc validate` for the configured project file. It
+checks project configuration and peer policy, codegen
+targets, generated messaging bindings, the Go toolchain, and `flatc` when the
+project has schemas. It compiles schemas into a temporary directory and does
+not modify project files. It uses `flatc` from PATH or the project's
+`$(BIN_DIR)/flatc` cache; `make bindings` can install the pinned compiler on
+supported Linux x86-64 systems. Run
+`connectc generate` or `make bindings` to create missing bindings.
 
 ## Add a daemon
 
@@ -67,6 +77,9 @@ target a project directory other than the current one. Daemons are discovered
 automatically by the generated Makefile, so `make` builds the new executable.
 The command refuses invalid names, non-Go project directories, and existing
 daemon directories rather than overwriting files.
+
+Run `make validate` after adding daemons or changing project configuration
+to catch configuration, binding, and toolchain issues before building.
 
 ### Dining Philosophers template
 
