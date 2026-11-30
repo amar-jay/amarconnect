@@ -62,16 +62,23 @@ address in the example config simulates the network link between devices.
 See the [certificate guide](../docs/network.md#create-a-peer-certificate-bundle)
 for bundle options.
 
-## Run the network checks in Docker
+## Run the smoke test in Docker
 
-With Docker, Go, and OpenSSL available, run from the repository root:
+From the repository root, with a local Docker daemon, Go 1.27.4 or later,
+Make, and OpenSSL 3 or later, run:
 
 ```sh
-sh examples/run-containers.sh
+sh examples/smoke-test.sh
 ```
 
-The script runs A and B in separate containers on a private bridge network.
-It disconnects B from the network while both brokers stay running, checks
-that A's local demo still works, then reconnects B and checks remote status.
-It removes the containers, network, and temporary credentials on exit.
-Set `GO` to a Go binary or `DEMO_IMAGE` to a base image if needed.
+The script builds and runs A, B, and C in separate containers. A reads B's
+Wi-Fi and motion data over TCP/TLS, and C reads the same data over embedded
+Tailcat. A fourth container runs a private DERP relay for the test.
+
+The script disconnects B from A's network, checks that A's local greeting
+and pub/sub still work, and verifies that C can still read B over Tailcat.
+It reconnects B and checks that A can read fresh status again. Containers,
+networks, and temporary credentials are removed on exit.
+
+Set `GO` to select a Go executable or `DEMO_IMAGE` to override the default
+`debian:bookworm-slim` image.

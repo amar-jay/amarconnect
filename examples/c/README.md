@@ -5,28 +5,23 @@ and latest motion sample through its local broker. A still runs `hellod` and
 reads the same device over TCP/TLS. B runs `wifid` and `motiond` and serves both
 peers from one broker.
 
-From the repository root, run:
+Run the [container smoke test](../README.md#run-the-smoke-test-in-docker)
+from the repository root:
 
 ```sh
-sh examples/c/smoke-test.sh
+sh examples/smoke-test.sh
 ```
 
-You need Go 1.27.4 or later, Make, OpenSSL, and access to the Tailcat DERP
-service. The demo uses the pinned Tailcat Go library to provision its keys.
-The full broker embeds Tailcat for the peer connection. Set `GO` to override
-the Go executable.
+The test starts all three devices in separate containers and provisions
+temporary mTLS and Tailcat credentials. It prints `A over TCP/TLS` and
+`C over Tailcat` results with enabled Wi-Fi and a motion sample. A local
+DERP relay lets the test run on private Docker networks.
 
-The script builds the brokers and daemons, provisions temporary mTLS and
-Tailcat keys, and enables Wi-Fi on B. It prints one status from A over
-TCP/TLS and one from C's running monitor over Tailcat. Each includes
-`"wifi_enabled":true` and an `acceleration_z` value. The script stops the
-processes and deletes the temporary credentials on exit.
-
-The [C config](project.toml) points TCP and QUIC at unused loopback
-ports to exercise both fallback steps. The [B config](receiver.toml.in)
-listens on TCP for A and through embedded Tailcat for C. Both peers can read
-`wifi/status` and `motion.acceleration`. Leave TCP ports 17463 and 17465 and
-UDP port 17464 free while running the demo.
+The [C config](project.toml) points TCP and QUIC at unused loopback ports
+inside C's container to exercise both fallback steps. The
+[B receiver template](receiver.toml.in) allows A and C to read `wifi/status`
+and `motion.acceleration`. The runner renders B's TCP listener and C's
+generated node key into B's config.
 
 ## Build and run the monitor separately
 
@@ -42,6 +37,6 @@ Use `./bin/monitord status` for one JSON sample or `./bin/monitord watch`
 for continuous polling. The watch keeps polling after
 temporary read errors. C owns its Go module, schemas, and generated bindings.
 
-On this loopback setup Tailcat may use a direct connection or DERP. To
-observe hole punching, use separate devices behind NATs. See the
+Tailcat may use a direct path or DERP inside the Docker network. To observe
+NAT hole punching, use separate devices behind NATs. See the
 [network guide](../../docs/network.md) for persistent credential setup.
