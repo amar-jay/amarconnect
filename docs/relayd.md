@@ -147,6 +147,12 @@ reachable until both brokers log `Tailcat DERP map applied` and a peer read
 succeeds through the new relay. In-flight Tailcat reads can fail during the
 switch. Local Unix sockets and direct TCP/TLS traffic continue independently.
 
+If a warm managed Tailcat tunnel stalls while opening a connection, the
+broker gives it a 500 ms probe when the call budget allows. It can then
+rebuild the idle tunnel and try to connect within the remaining deadline.
+The broker sends the peer request once, after the connection and mTLS
+handshake succeed.
+
 ## Operate and verify
 
 Use the loopback status listener to check sessions, forwarded bytes, and

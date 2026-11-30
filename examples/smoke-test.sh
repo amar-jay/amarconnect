@@ -249,7 +249,7 @@ timed_status 'C warm request over DERP'
 retry 5 mesh_forwarded "$relay1"
 retry 5 mesh_forwarded "$relay2"
 echo 'Both relays forwarded mesh packets while the peers used different relays.'
-docker exec -d "$c" sh -c 'exec /demo/bin/monitord watch >/tmp/monitord.log 2>&1'
+docker exec -d "$c" sh -c 'echo "$$" >/tmp/monitord.pid; exec /demo/bin/monitord watch >/tmp/monitord.log 2>&1'
 sample=$(retry 30 docker exec "$c" grep -m 1 '^{"wifi_enabled":true,.*"acceleration_z":' /tmp/monitord.log)
 expect_status 'C watch over DERP' "$sample"
 
@@ -311,12 +311,13 @@ map_applied "$c" "$next_c"
 
 docker start "$relay2" >/dev/null
 retry 10 relay_stats "$relay2" >/dev/null
+docker exec "$c" sh -c 'kill -TERM "$(cat /tmp/monitord.pid)"'
 publish_map c "$relay2_host"
 retry 10 map_applied "$c" "$((next_c + 1))"
 retry 10 timed_status 'C on relay 2 while B is still on relay 1'
 publish_map b "$relay2_host"
 retry 10 map_applied "$b" "$((next_b + 1))"
-retry 10 timed_status 'C after both brokers load relay 2 as their only endpoint'
+timed_status 'C first read after B moves to relay 2'
 docker stop -t 5 "$relay1" >/dev/null
 timed_status 'C after relay 1 is retired'
 retry 5 both_nodes_connected "$relay2"

@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"reflect"
 	"strings"
-	"sync/atomic"
 	"time"
 
 	"github.com/amar-jay/amarconnect/internal/transport"
@@ -202,11 +201,11 @@ func (t *tailcatTransport) startMap(ctx context.Context, next *tailcfg.DERPMap, 
 	candidate := &tunnels{peers: make(map[string]tailcatPeer, len(managed.routes.peers))}
 	for name, spec := range managed.routes.peers {
 		candidate.peers[name] = tailcatPeer{
-			port: spec.port, region: spec.region, reannounce: new(atomic.Bool),
-			client: &tailcat.Client{
+			port: spec.port, region: spec.region,
+			managed: &managedClient{client: &tailcat.Client{
 				Key: spec.client.Key, Server: spec.client.Server, Logf: discardTailcatLog,
 				DERPMapURL: managed.url, DERPMapCache: pinnedMap(data),
-			},
+			}},
 		}
 	}
 	if spec := managed.routes.server; spec != nil {

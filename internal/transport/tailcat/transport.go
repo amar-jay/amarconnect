@@ -14,7 +14,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/amar-jay/amarconnect/api/frame"
@@ -25,10 +24,10 @@ import (
 )
 
 type tailcatPeer struct {
-	client     *tailcat.Client
-	port       uint16
-	region     tailcfg.DERPRegionID
-	reannounce *atomic.Bool
+	client  *tailcat.Client
+	managed *managedClient
+	port    uint16
+	region  tailcfg.DERPRegionID
 }
 
 type tunnels struct {
@@ -222,18 +221,10 @@ func (t *tailcatTransport) dialTunnel(ctx context.Context, name string) (net.Con
 	if !ok {
 		return nil, errors.New("Tailcat peer is not configured")
 	}
-	// The receiver may have rebuilt its tunnel since this client registered.
-	if peer.reannounce != nil && peer.reannounce.Swap(false) {
-		if _, err := peer.client.Ping(ctx); err != nil {
-			peer.reannounce.Store(true)
-			return nil, err
-		}
+	if peer.managed != nil {
+		return peer.managed.dial(ctx, peer.port)
 	}
-	conn, err := peer.client.DialTCPPort(ctx, peer.port)
-	if err != nil && peer.reannounce != nil {
-		peer.reannounce.Store(true)
-	}
-	return conn, err
+	return peer.client.DialTCPPort(ctx, peer.port)
 }
 
 func (t *tailcatTransport) Dial(ctx context.Context, endpoint, identity string, _ time.Duration) (net.Conn, error) {
@@ -298,7 +289,11 @@ func (r *tunnels) close() {
 		r.server.Close()
 	}
 	for _, peer := range r.peers {
-		peer.client.Close()
+		if peer.managed != nil {
+			peer.managed.client.Close()
+		} else {
+			peer.client.Close()
+		}
 	}
 	if r.done != nil {
 		<-r.done
