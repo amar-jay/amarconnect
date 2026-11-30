@@ -2,7 +2,9 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"net"
 
@@ -24,18 +26,22 @@ func run(ctx context.Context, cfg config, configDir string, tailcatFactory peers
 	if cfg.Network != nil {
 		config := cfg.Network
 		network, err := peers.NewPeerRPC(*config, configDir, tailcatFactory, quicFactory)
-		if err != nil {
+		switch {
+		case errors.Is(err, fs.ErrNotExist), errors.Is(err, fs.ErrPermission):
+			slog.Warn("peer credentials unavailable; serving local requests", "error", err)
+		case err != nil:
 			return fmt.Errorf("configure peer transport: %w", err)
+		default:
+			gateway, err = peers.New(*config, network)
+			if err != nil {
+				network.Close()
+				return fmt.Errorf("configure peers: %w", err)
+			}
+			defer func() {
+				cancel()
+				gateway.Close()
+			}()
 		}
-		gateway, err = peers.New(*config, network)
-		if err != nil {
-			network.Close()
-			return fmt.Errorf("configure peers: %w", err)
-		}
-		defer func() {
-			cancel()
-			gateway.Close()
-		}()
 	}
 
 	listener, err := listenUnix(cfg.Socket)
@@ -79,7 +85,11 @@ func run(ctx context.Context, cfg config, configDir string, tailcatFactory peers
 			return broker.Handle(ctx, msg, send)
 		}
 		if gateway == nil {
-			return &transport.ReplyError{Code: frame.ErrorCodeUnavailable, Message: "peer networking is disabled"}
+			message := "peer networking is disabled"
+			if cfg.Network != nil {
+				message = "peer networking is unavailable"
+			}
+			return &transport.ReplyError{Code: frame.ErrorCodeUnavailable, Message: message}
 		}
 		reply, err := gateway.Forward(ctx, msg)
 		if err != nil {

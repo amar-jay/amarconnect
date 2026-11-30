@@ -57,8 +57,14 @@ type PeerRPC struct {
 }
 
 func NewPeerRPC(cfg Config, dir string, newTailcat TailcatFactory, newQUIC QUICFactory) (*PeerRPC, error) {
-	quicListen := cfg.QUICListen
+	if err := cfg.validate(); err != nil {
+		return nil, err
+	}
+	if cfg.Certificate == "" || cfg.PrivateKey == "" || cfg.CA == "" {
+		return nil, fmt.Errorf("network requires certificate, private_key, and ca paths")
+	}
 
+	quicListen := cfg.QUICListen
 	if quicListen != "" && newQUIC == nil {
 		return nil, fmt.Errorf("QUIC requires connectd-full")
 	}

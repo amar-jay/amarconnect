@@ -169,7 +169,11 @@ closes idle connections after 30 seconds. There are independent global limits
 of 32 inbound and outbound connections, including idle connections. Timeouts
 and incomplete replies discard the connection. A read that hits a stale
 connection returns an error, and a subsequent read can open a fresh one.
-Local Unix traffic continues independently of peer failures.
+Local Unix traffic continues independently of peer failures. If a configured
+peer credential file is missing or access is denied at startup, the broker
+logs the error and serves local requests. Remote reads return `Unavailable`.
+Restore access to the file and restart the broker to enable peer networking.
+Invalid configuration and malformed credentials fail startup.
 
 Peers negotiate ALPN `amarconnect/1`. The originating broker only pools a
 connection when the peer advertises reuse in its reply. Older peers continue
