@@ -68,15 +68,19 @@ func {{.Name}}(ctx context.Context, socket string{{if .RequestType}}, request *p
 	msg := transport.Message{Kind: transport.KindCall, Service: {{printf "%q" .Service}}, Operation: operation{{.Name}}}
 	{{if .RequestType}}
 	if request == nil {
-		return nil, &transport.ReplyError{Code: transport.ErrorCodeInvalidArgument, Message: "missing {{.RequestType}} payload"}
+		return nil, &transport.CallError{Outcome: transport.CallOutcomeNotDispatched, Err: &transport.ReplyError{
+			Code: transport.ErrorCodeInvalidArgument, Message: "missing {{.RequestType}} payload",
+		}}
 	}
 	b := flatbuffers.NewBuilder(64)
 	b.FinishWithFileIdentifier(request.Pack(b), []byte(requestID{{.Name}}))
 	msg.Payload, msg.PayloadType = b.FinishedBytes(), requestID{{.Name}}
 	{{end}}
-	reply, err := transport.Exchange(ctx, socket, msg)
+	reply, err := transport.ExchangeCall(ctx, socket, msg)
 	if err != nil { return nil, err }
-	return decode{{.Name}}(reply)
+	value, err := decode{{.Name}}(reply)
+	if err != nil { return nil, &transport.CallError{Outcome: transport.CallOutcomeReplied, Err: err} }
+	return value, nil
 }
 
 {{if .Handler}}
@@ -92,6 +96,15 @@ func decode{{.Name}}Request(msg transport.Message) (value *payload.{{.RequestTyp
 	return payload.GetRootAs{{.RequestType}}(msg.Payload, 0).UnPack(), nil
 }
 {{end}}
+func {{.Name}}Operation(handler func(context.Context{{if .RequestType}}, *payload.{{.RequestType}}T{{end}}) (*payload.{{.Type}}T, error)) transport.Operation {
+	if handler == nil {
+		return transport.NewOperation({{printf "%q" .Service}}, operation{{.Name}}, nil)
+	}
+	return transport.NewOperation({{printf "%q" .Service}}, operation{{.Name}}, func(ctx context.Context, request transport.Message, send func(transport.Message) error) error {
+		return Handle{{.Name}}(ctx, request, send, handler)
+	})
+}
+
 func Handle{{.Name}}(ctx context.Context, request transport.Message, send func(transport.Message) error, handler func(context.Context{{if .RequestType}}, *payload.{{.RequestType}}T{{end}}) (*payload.{{.Type}}T, error)) error {
 	if request.Kind != transport.KindHandle || request.Operation != operation{{.Name}}{{if not .RequestType}} || len(request.Payload) != 0{{end}} {
 		return &transport.ReplyError{Code: transport.ErrorCodeInvalidArgument, Message: "invalid " + operation{{.Name}} + " request envelope"}

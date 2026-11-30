@@ -40,17 +40,23 @@ func Greet(ctx context.Context, socket string, request *payload.GreetingRequestT
 	msg := transport.Message{Kind: transport.KindCall, Service: "hello", Operation: operationGreet}
 
 	if request == nil {
-		return nil, &transport.ReplyError{Code: transport.ErrorCodeInvalidArgument, Message: "missing GreetingRequest payload"}
+		return nil, &transport.CallError{Outcome: transport.CallOutcomeNotDispatched, Err: &transport.ReplyError{
+			Code: transport.ErrorCodeInvalidArgument, Message: "missing GreetingRequest payload",
+		}}
 	}
 	b := flatbuffers.NewBuilder(64)
 	b.FinishWithFileIdentifier(request.Pack(b), []byte(requestIDGreet))
 	msg.Payload, msg.PayloadType = b.FinishedBytes(), requestIDGreet
 
-	reply, err := transport.Exchange(ctx, socket, msg)
+	reply, err := transport.ExchangeCall(ctx, socket, msg)
 	if err != nil {
 		return nil, err
 	}
-	return decodeGreet(reply)
+	value, err := decodeGreet(reply)
+	if err != nil {
+		return nil, &transport.CallError{Outcome: transport.CallOutcomeReplied, Err: err}
+	}
+	return value, nil
 }
 
 func decodeGreetRequest(msg transport.Message) (value *payload.GreetingRequestT, err error) {
@@ -64,6 +70,15 @@ func decodeGreetRequest(msg transport.Message) (value *payload.GreetingRequestT,
 		}
 	}()
 	return payload.GetRootAsGreetingRequest(msg.Payload, 0).UnPack(), nil
+}
+
+func GreetOperation(handler func(context.Context, *payload.GreetingRequestT) (*payload.GreetingReplyT, error)) transport.Operation {
+	if handler == nil {
+		return transport.NewOperation("hello", operationGreet, nil)
+	}
+	return transport.NewOperation("hello", operationGreet, func(ctx context.Context, request transport.Message, send func(transport.Message) error) error {
+		return HandleGreet(ctx, request, send, handler)
+	})
 }
 
 func HandleGreet(ctx context.Context, request transport.Message, send func(transport.Message) error, handler func(context.Context, *payload.GreetingRequestT) (*payload.GreetingReplyT, error)) error {

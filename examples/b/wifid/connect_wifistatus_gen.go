@@ -3,9 +3,9 @@
 package main
 
 import (
+	"context"
 	transport "github.com/amar-jay/amarconnect"
 	payload "github.com/amar-jay/amarconnect/examples/b/gen/demo"
-	"context"
 	flatbuffers "github.com/google/flatbuffers/go"
 	"time"
 )
@@ -37,11 +37,24 @@ const operationWifiStatus = "status"
 func WifiStatus(ctx context.Context, socket string) (*payload.WifiStateT, error) {
 	msg := transport.Message{Kind: transport.KindCall, Service: "wifi", Operation: operationWifiStatus}
 
-	reply, err := transport.Exchange(ctx, socket, msg)
+	reply, err := transport.ExchangeCall(ctx, socket, msg)
 	if err != nil {
 		return nil, err
 	}
-	return decodeWifiStatus(reply)
+	value, err := decodeWifiStatus(reply)
+	if err != nil {
+		return nil, &transport.CallError{Outcome: transport.CallOutcomeReplied, Err: err}
+	}
+	return value, nil
+}
+
+func WifiStatusOperation(handler func(context.Context) (*payload.WifiStateT, error)) transport.Operation {
+	if handler == nil {
+		return transport.NewOperation("wifi", operationWifiStatus, nil)
+	}
+	return transport.NewOperation("wifi", operationWifiStatus, func(ctx context.Context, request transport.Message, send func(transport.Message) error) error {
+		return HandleWifiStatus(ctx, request, send, handler)
+	})
 }
 
 func HandleWifiStatus(ctx context.Context, request transport.Message, send func(transport.Message) error, handler func(context.Context) (*payload.WifiStateT, error)) error {

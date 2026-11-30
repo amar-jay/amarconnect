@@ -10,12 +10,11 @@ import (
 
 	transport "github.com/amar-jay/amarconnect"
 	"github.com/amar-jay/amarconnect/examples/b/gen/motion"
-	"github.com/amar-jay/amarconnect/internal/cliapp"
 	"github.com/urfave/cli/v3"
 )
 
 func main() {
-	os.Exit(cliapp.Run(&cli.Command{
+	os.Exit(transport.RunCommand(&cli.Command{
 		Name: "motiond",
 		Commands: []*cli.Command{
 			{Name: "publish", Usage: "Simulate a stationary accelerometer", Action: run},

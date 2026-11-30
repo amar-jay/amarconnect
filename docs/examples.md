@@ -9,10 +9,10 @@ runs all three devices together.
 
 ## Start a project
 
-With Go and `connectc` on PATH, run:
+With Go and `connectc` on PATH, initialize a project from a local checkout:
 
 ```sh
-connectc init example.com/robot ./robot
+connectc init --amarconnect /path/to/amarconnect example.com/robot ./robot
 cd robot
 ```
 
@@ -20,11 +20,14 @@ Omit the directory argument to initialize the current directory. The target
 must be empty. The command creates a Go module, a Makefile, a local broker
 configuration, and a Dining Philosophers example with three participants.
 `schema/forks.fbs` defines the typed acquire and release requests and the
-waiter's reply. Point the project at your Amarconnect checkout, generate the
-bindings, and build:
+waiter's reply. `schema/table_status.fbs` defines the current fork ownership
+snapshot. `--amarconnect` adds a local Go module replacement. A versioned
+`connectc` installed with `go install github.com/amar-jay/amarconnect/cmd/connectc@VERSION`
+pins its own module version when you omit that flag.
+
+Generate the bindings and build:
 
 ```sh
-go mod edit -require=github.com/amar-jay/amarconnect@v0.0.0 -replace=github.com/amar-jay/amarconnect=/path/to/amarconnect
 make bindings
 go mod tidy
 make
@@ -42,6 +45,11 @@ connectd --config project.toml
 
 The daemons read their endpoints from `project.toml`. Philosophers connect to
 `socket`, and the waiter listens on the path under `[services].waiter`.
+Run `./bin/philosopherd watch` in another terminal to follow fork ownership.
+Restart the broker while the waiter and watcher are running. The watcher
+marks the old value stale and receives a fresh snapshot after reconnecting.
+A philosopher with an interrupted command can be restarted once the table
+state has been checked.
 
 Each philosopher thinks, asks the waiter for its two neighboring forks through
 `connectd`, eats when granted, and returns the forks. The waiter grants both
@@ -87,7 +95,11 @@ The generator finds schemas in `schema/`, resolves their generated Go packages
 under `gen/` using the nearest `go.mod`, and writes bindings beside each direct
 child daemon directory ending in `d` that has a `main.go`. It adds a handler
 adapter in the matching provider directory, such as `wifid/` for the `wifi`
-service. Calls have a typed reply. Add `connect_request: "GreetingRequest"` to the
+service. A generated `<Name>Operation` takes a typed implementation. Pass
+those registrations to `amarconnect.ServiceHandler` and serve the result
+with `ServeUnix` or `ServeUnixConfigured`. The scaffold uses
+`amarconnect.RunCommand` for logging and signal cancellation.
+Calls have a typed reply. Add `connect_request: "GreetingRequest"` to the
 reply table to require a typed request from the same generated Go package.
 FlatBuffers allows one file identifier per schema file. To keep request and
 reply tables in the same file, use the reply as the root and set

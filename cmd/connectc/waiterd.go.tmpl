@@ -2,45 +2,50 @@ package main
 
 import (
 	"context"
-	"fmt"
 	"log/slog"
 	"os"
-	"os/signal"
 	"sync"
-	"syscall"
+	"time"
 
 	"github.com/amar-jay/amarconnect"
+	"github.com/urfave/cli/v3"
 	dining "{{MODULE}}/gen/dining"
 )
 
 func main() {
-	if len(os.Args) == 2 && (os.Args[1] == "--help" || os.Args[1] == "-h") {
-		fmt.Println("usage: waiterd")
-		fmt.Println("Serve fork requests using project.toml in the current directory.")
-		return
-	}
-	if len(os.Args) != 1 {
-		fmt.Fprintln(os.Stderr, "usage: waiterd")
-		os.Exit(2)
-	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	if err := serve(ctx); err != nil {
-		slog.Error("waiter stopped", "error", err)
-		os.Exit(1)
-	}
+	os.Exit(amarconnect.RunCommand(&cli.Command{
+		Name:   "waiterd",
+		Usage:  "Serve fork requests and publish table state",
+		Action: serve,
+	}, os.Args))
 }
 
-func serve(ctx context.Context) error {
-	var table table
-	return amarconnect.ServeUnix(ctx, "waiter", func(ctx context.Context, msg amarconnect.Message, reply func(amarconnect.Message) error) error {
-		return HandleForks(ctx, msg, reply, table.handle)
+func serve(ctx context.Context, _ *cli.Command) error {
+	t := table{changes: make(chan struct{}, 1)}
+	handler, err := amarconnect.ServiceHandler("waiter", ForksOperation(t.handle), TableStatusOperation(t.status))
+	if err != nil {
+		return err
+	}
+	return amarconnect.ServeUnixConfigured(ctx, "waiter", amarconnect.UnixServeOptions{}, func(ctx context.Context, sockets amarconnect.ProjectSockets) amarconnect.RequestHandler {
+		go func() {
+			if err := MaintainTableStatusState(ctx, sockets.Socket, 2*time.Second, t.changes, t.status); err != nil && ctx.Err() == nil {
+				slog.Error("table state publisher stopped", "error", err)
+			}
+		}()
+		return handler
 	})
 }
 
 type table struct {
-	mu     sync.Mutex
-	owners [3]uint8 // Zero means the fork is free.
+	mu      sync.Mutex
+	owners  [3]uint8 // Zero means the fork is free.
+	changes chan struct{}
+}
+
+func (t *table) status(_ context.Context) (*dining.TableStatusT, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return &dining.TableStatusT{Owners: append([]uint8(nil), t.owners[:]...)}, nil
 }
 
 func (t *table) handle(_ context.Context, req *dining.ForkRequestT) (*dining.ForkReplyT, error) {
@@ -65,6 +70,10 @@ func (t *table) handle(_ context.Context, req *dining.ForkRequestT) (*dining.For
 		t.owners[left], t.owners[right] = 0, 0
 	default:
 		return nil, &amarconnect.ReplyError{Code: amarconnect.ErrorCodeInvalidArgument, Message: "unknown fork action"}
+	}
+	select {
+	case t.changes <- struct{}{}:
+	default:
 	}
 	return &dining.ForkReplyT{Granted: true}, nil
 }

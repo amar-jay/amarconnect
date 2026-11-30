@@ -86,4 +86,6 @@ Run `make help` for all targets. Override `GO` or `BIN_DIR` as needed, for examp
 `make build BIN_DIR=dist`. Go build variables work too, such as
 `GOOS=linux GOARCH=amd64 make build`.
 
-The module path is `github.com/amar-jay/amarconnect`.
+Projects import `github.com/amar-jay/amarconnect`. See
+[Start a project](docs/examples.md#start-a-project) to scaffold a new Go module
+using a local checkout or a versioned installation.

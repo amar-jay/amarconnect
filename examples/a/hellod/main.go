@@ -12,13 +12,12 @@ import (
 	transport "github.com/amar-jay/amarconnect"
 	demotypes "github.com/amar-jay/amarconnect/examples/a/gen/demo"
 	"github.com/amar-jay/amarconnect/examples/a/gen/device"
-	"github.com/amar-jay/amarconnect/internal/cliapp"
 	flatbuffers "github.com/google/flatbuffers/go"
 	"github.com/urfave/cli/v3"
 )
 
 func main() {
-	os.Exit(cliapp.Run(&cli.Command{
+	os.Exit(transport.RunCommand(&cli.Command{
 		Name: "hellod",
 		Commands: []*cli.Command{
 			{Name: "serve", Action: serve},

@@ -1,0 +1,12 @@
+namespace dining;
+
+attribute "connect_name";
+attribute "connect_call";
+attribute "connect_state";
+
+table TableStatus (connect_name: "TableStatus", connect_call: "waiter.status", connect_state: "dining.table") {
+  owners:[ubyte];
+}
+
+root_type TableStatus;
+file_identifier "DTBL";

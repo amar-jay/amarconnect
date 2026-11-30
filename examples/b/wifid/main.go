@@ -11,7 +11,6 @@ import (
 
 	transport "github.com/amar-jay/amarconnect"
 	"github.com/amar-jay/amarconnect/examples/b/gen/demo"
-	"github.com/amar-jay/amarconnect/internal/cliapp"
 	"github.com/urfave/cli/v3"
 )
 
@@ -61,7 +60,7 @@ func (p *provider) status(_ context.Context) (*demo.WifiStateT, error) {
 }
 
 func main() {
-	os.Exit(cliapp.Run(&cli.Command{
+	os.Exit(transport.RunCommand(&cli.Command{
 		Name: "wifid",
 		Commands: []*cli.Command{
 			{Name: "serve", Action: serve},

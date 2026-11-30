@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/amar-jay/amarconnect"
-	"github.com/amar-jay/amarconnect/internal/cliapp"
 	"github.com/urfave/cli/v3"
 )
 
@@ -21,7 +20,7 @@ type status struct {
 }
 
 func main() {
-	os.Exit(cliapp.Run(&cli.Command{
+	os.Exit(amarconnect.RunCommand(&cli.Command{
 		Name:  "monitord",
 		Usage: "Monitor Wi-Fi and motion through the local broker",
 		Commands: []*cli.Command{

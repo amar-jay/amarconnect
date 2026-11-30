@@ -5,35 +5,45 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
-	"os/signal"
 	"strconv"
-	"syscall"
 	"time"
 
 	"github.com/amar-jay/amarconnect"
+	"github.com/urfave/cli/v3"
 	dining "{{MODULE}}/gen/dining"
 )
 
 func main() {
-	if len(os.Args) == 2 && (os.Args[1] == "--help" || os.Args[1] == "-h") {
-		fmt.Println("usage: philosopherd ID (1, 2, or 3)")
-		return
+	os.Exit(amarconnect.RunCommand(&cli.Command{
+		Name:      "philosopherd",
+		Usage:     "Dine at the shared table or watch its state",
+		ArgsUsage: "ID",
+		Action: func(ctx context.Context, cmd *cli.Command) error {
+			id, err := strconv.Atoi(cmd.Args().First())
+			if cmd.Args().Len() != 1 || err != nil || id < 1 || id > 3 {
+				return cli.Exit("philosopher ID must be 1, 2, or 3", 2)
+			}
+			return dine(ctx, id)
+		},
+		Commands: []*cli.Command{
+			{Name: "watch", Usage: "Watch fork ownership and freshness", Action: watch},
+		},
+	}, os.Args))
+}
+
+func watch(ctx context.Context, cmd *cli.Command) error {
+	sockets, err := amarconnect.LoadProjectSockets("project.toml")
+	if err != nil {
+		return err
 	}
-	if len(os.Args) != 2 {
-		fmt.Fprintln(os.Stderr, "usage: philosopherd ID (1, 2, or 3)")
-		os.Exit(2)
+	err = WatchTableStatusState(ctx, sockets.Socket, 5*time.Second, func(state *dining.TableStatusT, update amarconnect.StateUpdate) error {
+		_, err := fmt.Fprintf(cmd.Writer, "owners=%v stale=%t resync=%t\n", state.Owners, update.Stale, update.Resync)
+		return err
+	})
+	if ctx.Err() != nil && err == ctx.Err() {
+		return nil
 	}
-	id, err := strconv.Atoi(os.Args[1])
-	if err != nil || id < 1 || id > 3 {
-		fmt.Fprintln(os.Stderr, "philosopher ID must be 1, 2, or 3")
-		os.Exit(2)
-	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	if err := dine(ctx, id); err != nil {
-		slog.Error("philosopher stopped", "id", id, "error", err)
-		os.Exit(1)
-	}
+	return err
 }
 
 func dine(ctx context.Context, id int) error {
