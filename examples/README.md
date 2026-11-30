@@ -1,10 +1,15 @@
-# Two Amarconnect projects
+# Amarconnect examples
 
 `a/` and `b/` emulate two devices on one Linux machine. A runs `hellod`.
 B runs `wifid` and `motiond`. Each has its own `project.toml`, schemas, and
 generated bindings, and Go module. Each module uses the repository root as
 a local Amarconnect dependency through its `go.mod`. Wi-Fi and motion schemas are copied into both projects
 because they are the contract shared over the network.
+
+[Example C](c/README.md) adds an independent `monitord` daemon and Go module.
+C reads B over embedded Tailcat while A continues to use TCP/TLS.
+
+## Run A and B over TCP/TLS
 
 From the repository root, build and create the loopback demo certificates with OpenSSL 3 or later:
 

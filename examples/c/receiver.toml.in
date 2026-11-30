@@ -1,0 +1,25 @@
+socket = "@RUN_DIR@/b.sock"
+
+[services]
+wifi = "@RUN_DIR@/wifid.sock"
+
+[network]
+listen = "127.0.0.1:17465"
+certificate = "../tls/device-b.pem"
+private_key = "../tls/device-b.key"
+ca = "../tls/ca.pem"
+
+[network.tailcat]
+server_key_file = "secrets/server.private.json"
+listen_port = 7443
+
+[network.peers.device-a]
+identity = "device-a.amarconnect.test"
+allow_calls = ["wifi/status"]
+allow_topics = ["motion.acceleration"]
+
+[network.peers.device-c]
+identity = "device-c.amarconnect.test"
+tailcat_node_key = "@CLIENT_NODE_KEY@"
+allow_calls = ["wifi/status"]
+allow_topics = ["motion.acceleration"]

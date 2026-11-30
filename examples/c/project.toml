@@ -1,0 +1,23 @@
+socket = "/tmp/amarconnect-c.sock"
+
+[network]
+certificate = "../tls/device-c.pem"
+private_key = "../tls/device-c.key"
+ca = "../tls/ca.pem"
+
+[network.tailcat]
+client_key_file = "secrets/client.private.json"
+
+[network.peers.device-b]
+identity = "device-b.amarconnect.test"
+# Leave these loopback ports unused to exercise both fallback steps.
+address = "127.0.0.1:17463"
+quic_address = "127.0.0.1:17464"
+tailcat_addr_file = "secrets/device-b.tailcat"
+tailcat_port = 7443
+
+[service_aliases.wifi]
+peer = "device-b"
+
+[topic_aliases."motion.acceleration"]
+peer = "device-b"

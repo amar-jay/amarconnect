@@ -1,0 +1,12 @@
+namespace demo;
+
+attribute "connect_name";
+attribute "connect_call";
+attribute "connect_state";
+
+table WifiState (connect_name: "WifiStatus", connect_call: "wifi.status", connect_state: "wifi.state") {
+  enabled:bool;
+}
+
+root_type WifiState;
+file_identifier "WIFI";
