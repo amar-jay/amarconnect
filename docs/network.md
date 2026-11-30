@@ -39,21 +39,34 @@ broker since older brokers reject the new key. Topic grants continue to use
 
 ## Create a peer certificate bundle
 
-With OpenSSL 3 or later on PATH, build `connectc` and pass the DNS identities
-you use in `project.toml`:
+For a demo, build `connectc` and pass the DNS identities you use in
+`project.toml`:
 
 ```sh
 make build
 ./bin/connectc certs --out tls device-a.amarconnect.test device-b.amarconnect.test
 ```
 
-The command creates a new directory with `ca.pem` and one `.pem` and `.key`
-pair per peer. Each pair is named for the first DNS label, such as
-`device-a.pem` and `device-a.key`. The full DNS name goes in the certificate's
-SAN, and both client and server TLS uses are enabled. Certificates are valid
-for 30 days by default. Set `--days` to change that. Each run issues a fresh
-bundle and discards its CA signing key, so issue all peers for that bundle
-together.
+This demo command creates a fresh CA and peer bundle, then discards the CA
+signing key. For a persistent project, create a CA once and issue peer bundles
+from it:
+
+```sh
+./bin/connectc certs init-ca --out ca
+mkdir -p tls
+./bin/connectc certs issue --ca-dir ca --out tls/device-a device-a.amarconnect.test
+./bin/connectc certs issue --ca-dir ca --out tls/device-b device-b.amarconnect.test
+```
+
+The CA directory is created with mode `0700`; `ca.key` is mode `0600`. Keep
+that unencrypted signing key offline or in a secret manager; back it up
+securely and do not distribute it to devices. The CA certificate defaults to
+3650 days and peer certificates to 30 days; each command accepts `--days` to
+change its lifetime. Each peer bundle contains the shared `ca.pem` and one
+`.pem`/`.key` pair per identity, named from its first DNS label. The full DNS
+name is in the certificate SAN, with both client and server TLS usages enabled.
+Issued bundles never contain `ca.key`; the CA directory also keeps the serial
+counter for subsequent issuance.
 
 ## Optional QUIC fallback
 
