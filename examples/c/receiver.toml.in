@@ -4,6 +4,7 @@ socket = "@RUN_DIR@/b.sock"
 wifi = "@RUN_DIR@/wifid.sock"
 
 [network]
+read_calls = ["wifi/status"]
 listen = "127.0.0.1:17465"
 certificate = "../tls/device-b.pem"
 private_key = "../tls/device-b.key"

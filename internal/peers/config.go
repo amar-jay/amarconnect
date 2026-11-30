@@ -12,6 +12,7 @@ type TailcatConfig struct {
 }
 
 type Config struct {
+	ReadCalls   []string        `toml:"read_calls"`
 	Tailcat     *TailcatConfig  `toml:"tailcat"`
 	QUICListen  string          `toml:"quic_listen"`
 	Listen      string          `toml:"listen"`
@@ -47,13 +48,27 @@ func (config Config) UsesTailcat() bool {
 }
 
 func (config Config) validate() error {
+	reads := make(map[string]bool, len(config.ReadCalls))
+	for _, operation := range config.ReadCalls {
+		if !validReadOperation(operation) {
+			return fmt.Errorf("read_calls entries must use service/operation")
+		}
+		reads[operation] = true
+	}
 	for name, peer := range config.Peers {
 		for _, call := range peer.AllowCalls {
-			service, operation, ok := strings.Cut(call, "/")
-			if !ok || service == "" || operation == "" || strings.Contains(operation, "/") {
+			if !validReadOperation(call) {
 				return fmt.Errorf("peer %q: allow_calls entries must use service/operation", name)
+			}
+			if !reads[call] {
+				return fmt.Errorf("peer %q: %q must be declared in network.read_calls before it can be granted", name, call)
 			}
 		}
 	}
 	return nil
+}
+
+func validReadOperation(value string) bool {
+	service, operation, ok := strings.Cut(value, "/")
+	return ok && service != "" && operation != "" && !strings.Contains(operation, "/")
 }

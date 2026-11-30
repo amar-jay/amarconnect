@@ -1,0 +1,15 @@
+[Unit]
+Description=Amarconnect local broker
+
+[Service]
+User=amarconnect
+Group=amarconnect
+RuntimeDirectory=amarconnect-broker
+RuntimeDirectoryMode=0750
+UMask=0007
+WorkingDirectory=/opt/amarconnect
+ExecStart=/usr/local/bin/connectd --config /opt/amarconnect/project.toml
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

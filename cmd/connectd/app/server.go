@@ -22,26 +22,17 @@ func run(ctx context.Context, cfg config, configDir string, tailcatFactory peers
 	ctx = transport.WithConnectionBudget(ctx, 256, 192)
 	ctx = transport.WithFrameBudget(ctx, 64<<20)
 
-	var gateway *peers.Gateway
-	if cfg.Network != nil {
-		config := cfg.Network
-		network, err := peers.NewPeerRPC(*config, configDir, tailcatFactory, quicFactory)
-		switch {
-		case errors.Is(err, fs.ErrNotExist), errors.Is(err, fs.ErrPermission):
-			slog.Warn("peer credentials unavailable; serving local requests", "error", err)
-		case err != nil:
-			return fmt.Errorf("configure peer transport: %w", err)
-		default:
-			gateway, err = peers.New(*config, network)
-			if err != nil {
-				network.Close()
-				return fmt.Errorf("configure peers: %w", err)
-			}
-			defer func() {
-				cancel()
-				gateway.Close()
-			}()
-		}
+	gateway, err := configurePeers(cfg, configDir, tailcatFactory, quicFactory)
+	switch {
+	case errors.Is(err, fs.ErrNotExist), errors.Is(err, fs.ErrPermission):
+		slog.Warn("peer credentials unavailable; serving local requests", "error", err)
+	case err != nil:
+		return err
+	case gateway != nil:
+		defer func() {
+			cancel()
+			gateway.Close()
+		}()
 	}
 
 	listener, err := listenUnix(cfg.Socket)
@@ -104,6 +95,22 @@ func run(ctx context.Context, cfg config, configDir string, tailcatFactory peers
 	}
 	slog.Info("stopped", "socket", cfg.Socket)
 	return nil
+}
+
+func configurePeers(cfg config, dir string, tailcat peers.TailcatFactory, quic peers.QUICFactory) (*peers.Gateway, error) {
+	if cfg.Network == nil {
+		return nil, nil
+	}
+	network, err := peers.NewPeerRPC(*cfg.Network, dir, tailcat, quic)
+	if err != nil {
+		return nil, fmt.Errorf("configure peer transport: %w", err)
+	}
+	gateway, err := peers.New(*cfg.Network, network)
+	if err != nil {
+		network.Close()
+		return nil, fmt.Errorf("configure peers: %w", err)
+	}
+	return gateway, nil
 }
 
 func listenUnix(path string) (*net.UnixListener, error) {

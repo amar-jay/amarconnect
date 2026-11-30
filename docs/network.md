@@ -6,10 +6,14 @@ give each broker a certificate valid for both TLS client and server use with
 its own DNS SAN. Protect the private key with filesystem permissions.
 
 ```toml
+[services]
+wifi = "/run/amarconnect-wifi/wifid.sock"
+
 [network]
+read_calls = ["wifi/status"]
 listen = "192.168.1.20:7443"
 certificate = "tls/device-a.pem"
-private_key = "tls/device-a-key.pem"
+private_key = "tls/device-a.key"
 ca = "tls/ca.pem"
 
 [network.peers.device-b]
@@ -25,6 +29,12 @@ peer on the other device and grant only the access that device should expose.
 With all peer listeners omitted, the broker is outbound-only. An omitted
 peer address makes that entry inbound-only. The exact DNS SAN identifies the peer
 even when its TCP address is an IP. TLS 1.3 and ALPN `amarconnect/1` are required.
+
+When upgrading a broker that has peer `allow_calls` entries, list each granted
+read operation in `network.read_calls` on the device that serves it. Verify
+the updated file with `connectd --check-config --config project.toml` using
+the new binary. Deploy the configuration with that binary since older brokers
+reject the new key. Topic grants continue to use `allow_topics`.
 
 ## Create a peer certificate bundle
 
@@ -169,8 +179,11 @@ For a latest-value lookup, use `KindLatest` and set `Topic`. Use generated
 FlatBuffers bindings to decode the reply. Requests with neither an explicit peer nor a matching alias use local routing.
 Remote calls carry no request payload. The receiving broker authorizes exact
 service/operation pairs and topic names before checking its local routes or
-cache. Only include read-only operations in `allow_calls`. Inbound forwarding,
-publishing, and subscriptions are rejected.
+cache. Declare eligible provider operations in `network.read_calls` and then
+grant the exact operations to each peer through `allow_calls`. The broker
+rejects a grant for an operation outside the declared read list. Add the
+declaration when upgrading an older config with `allow_calls`. Inbound
+forwarding, publishing, and subscriptions are rejected.
 
 The originating broker pools four TLS connections per peer by default, with
 one request in flight per connection. Set `max_connections` in that peer's

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/amar-jay/amarconnect"
 	"github.com/amar-jay/amarconnect/internal/messaging"
@@ -63,6 +64,15 @@ func loadConfig(path string) (config, error) {
 			peer, ok := cfg.Network.Peers[alias.Peer]
 			if !ok || peer.Address == "" {
 				return cfg, fmt.Errorf("config %q: alias %q requires an outbound address for peer %q", path, name, alias.Peer)
+			}
+		}
+	}
+
+	if cfg.Network != nil {
+		for _, call := range cfg.Network.ReadCalls {
+			service, _, ok := strings.Cut(call, "/")
+			if ok && cfg.Services[service] == "" {
+				return cfg, fmt.Errorf("config %q: remote read %q references an unknown local service", path, call)
 			}
 		}
 	}

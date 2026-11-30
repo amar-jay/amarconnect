@@ -25,6 +25,7 @@ func newCommand(tailcat peers.TailcatFactory, quic peers.QUICFactory) *cli.Comma
 		Usage: "Run the connectd Unix socket server",
 		Flags: []cli.Flag{
 			&cli.StringFlag{Name: "config", Usage: "Path to a TOML configuration file"},
+			&cli.BoolFlag{Name: "check-config", Usage: "Validate the configuration and credentials, then exit"},
 		},
 		Action: func(ctx context.Context, cmd *cli.Command) error {
 			if cmd.Args().Len() != 0 {
@@ -37,7 +38,19 @@ func newCommand(tailcat peers.TailcatFactory, quic peers.QUICFactory) *cli.Comma
 			if err != nil {
 				return err
 			}
-			return run(ctx, cfg, filepath.Dir(cmd.String("config")), tailcat, quic)
+			dir := filepath.Dir(cmd.String("config"))
+			if cmd.Bool("check-config") {
+				gateway, err := configurePeers(cfg, dir, tailcat, quic)
+				if err != nil {
+					return err
+				}
+				if gateway != nil {
+					gateway.Close()
+				}
+				_, err = fmt.Fprintln(cmd.Writer, "Configuration valid")
+				return err
+			}
+			return run(ctx, cfg, dir, tailcat, quic)
 		},
 	}
 }

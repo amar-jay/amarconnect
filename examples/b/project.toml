@@ -4,6 +4,7 @@ socket = "/tmp/amarconnect-b.sock"
 wifi = "/tmp/amarconnect-b-wifid.sock"
 
 [network]
+read_calls = ["wifi/status"]
 listen = "127.0.0.1:17443"
 certificate = "../tls/device-b.pem"
 private_key = "../tls/device-b.key"

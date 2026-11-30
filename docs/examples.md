@@ -63,6 +63,8 @@ Add more daemons in direct child directories ending in `d`, each with a
 `main.go` entry point. Use `make build BIN_DIR=/path/to/output` to choose a
 different output directory.
 
+See the [systemd walkthrough](systemd.md) to run the scaffold as services.
+
 ## Project payload schemas
 
 From a project directory, run `connectc makefile > Makefile` to create a
