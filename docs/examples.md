@@ -1,11 +1,14 @@
-# Local messaging examples
+# Example projects
 
-The [two-project walkthrough](../examples/README.md) shows how to run the
-example daemons and brokers, exercise local request/reply and pub/sub, and
-read Wi-Fi and motion data from a peer. [Example C](../examples/c/README.md)
-adds a monitoring daemon that reads B through embedded Tailcat alongside A.
-The [Docker smoke test](../examples/README.md#run-the-smoke-test-in-docker)
-runs all four devices together, including D over QUIC.
+The [four-device walkthrough](../examples/README.md) describes the simulated
+robot system: B provides Wi-Fi state and acceleration, D fuses acceleration
+with gyro readings, C evaluates and serves safety state, and A acts as an
+operator console. Cross-device requests always pass through each device's
+local broker; the Docker smoke test provisions the mTLS and Tailcat routes and
+exercises the full topology.
+
+The project-scaffolding instructions below use a separate Dining Philosophers
+example to demonstrate typed request/reply and recoverable state.
 
 ## Start a project
 
@@ -75,11 +78,11 @@ repository, use `make -C examples/b schema`. The generated Makefile uses
 x86-64 it can also download and verify the pinned GitHub release, then cache
 it in the project's `bin/` directory.
 
-The example project defines its accelerometer payload in
-`examples/b/schema/acceleration.fbs`. Motiond sends FlatBuffers payloads and
-prints decoded readings as JSON in watch mode. Greetings use separate `GREQ` and `GREP` types, Wi-Fi state uses `WIFI`, and the demo topic uses `STAG`. The combined
-status uses the example project's generated `DVST` type. The broker forwards
-payload bytes and their type identifiers.
+The robot examples define their contracts under each project's
+`schema/` directory. For example, B's `acceleration.fbs` describes replaceable
+accelerometer telemetry, while A and C each define the matching typed safety
+status contract. The broker forwards payload bytes and their type identifiers;
+the generated helpers encode and decode them for each consumer.
 
 ## Typed messaging generation
 
@@ -91,6 +94,8 @@ uses `connect_topic: "motion.acceleration"`. After building `connectc`, run:
 ```sh
 make -C examples/a bindings CONNECTC=../../bin/connectc
 make -C examples/b bindings CONNECTC=../../bin/connectc
+make -C examples/c bindings CONNECTC=../../bin/connectc
+make -C examples/d bindings CONNECTC=../../bin/connectc
 ```
 
 The generator finds schemas in `schema/`, resolves their generated Go packages
@@ -112,18 +117,18 @@ type and generate publish, subscribe, and latest-value helpers.
 Run `connectc generate` from the project directory when FlatBuffers bindings
 already exist. Use `--config path/to/project.toml` to select a config and project
 directory. An explicit `[[codegen.targets]]` list replaces discovery. For
-example, to generate only a Wi-Fi client in `hellod/`, include:
+example, to generate only a safety-status client in `operatord/`, include:
 
 ```toml
 [[codegen.targets]]
-directory = "hellod"
+directory = "operatord"
 package = "main"
 
 [[codegen.targets.bindings]]
-name = "WifiStatus"
-import = "github.com/amar-jay/amarconnect/examples/a/gen/demo"
-type = "WifiState"
-service = "wifi"
+name = "SafetyStatus"
+import = "github.com/amar-jay/amarconnect/examples/a/gen/safety"
+type = "Status"
+service = "safety"
 operation = "status"
 ```
 

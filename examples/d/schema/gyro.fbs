@@ -1,0 +1,14 @@
+namespace sensors;
+
+attribute "connect_name";
+attribute "connect_topic";
+
+table AngularVelocity (connect_name: "Gyro", connect_topic: "sensor.gyro") {
+  at_unix_nanos:long;
+  x_radians_per_second:double;
+  y_radians_per_second:double;
+  z_radians_per_second:double;
+}
+
+root_type AngularVelocity;
+file_identifier "GYRO";

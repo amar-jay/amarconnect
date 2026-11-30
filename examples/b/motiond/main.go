@@ -19,6 +19,7 @@ func main() {
 		Commands: []*cli.Command{
 			{Name: "publish", Usage: "Simulate a stationary accelerometer", Action: run},
 			{Name: "watch", Usage: "Print accelerometer readings", Action: run},
+			{Name: "latest", Usage: "Read the latest local accelerometer sample", Action: run},
 		},
 	}, os.Args))
 }
@@ -30,6 +31,12 @@ func run(ctx context.Context, cmd *cli.Command) error {
 	}
 	if cmd.Name == "publish" {
 		err = publish(ctx, sockets.Socket)
+	} else if cmd.Name == "latest" {
+		var sample *motion.AccelerationT
+		sample, err = LatestMotion(ctx, sockets.Socket)
+		if err == nil {
+			err = json.NewEncoder(cmd.Writer).Encode(sample)
+		}
 	} else {
 		err = watch(ctx, cmd, sockets.Socket)
 	}

@@ -4,15 +4,15 @@ socket = "/tmp/amarconnect-d.sock"
 certificate = "../tls/device-d.pem"
 private_key = "../tls/device-d.key"
 ca = "../tls/ca.pem"
+listen = "0.0.0.0:17467"
 
 [network.peers.device-b]
 identity = "device-b.amarconnect.test"
-# The unused TCP endpoint makes this project's QUIC path explicit.
-address = "127.0.0.1:17463"
-quic_address = "127.0.0.1:17464"
-
-[service_aliases.wifi]
-peer = "device-b"
+address = "127.0.0.1:17443"
 
 [topic_aliases."motion.acceleration"]
 peer = "device-b"
+
+[network.peers.device-c]
+identity = "device-c.amarconnect.test"
+allow_topics = ["imu.orientation"]

@@ -1,0 +1,16 @@
+namespace imu;
+
+attribute "connect_name";
+attribute "connect_topic";
+
+table Orientation (connect_name: "Orientation", connect_topic: "imu.orientation") {
+  at_unix_nanos:long;
+  gyro_at_unix_nanos:long;
+  acceleration_at_unix_nanos:long;
+  roll_radians:double;
+  pitch_radians:double;
+  yaw_radians:double;
+}
+
+root_type Orientation;
+file_identifier "IMUO";

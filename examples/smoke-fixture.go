@@ -9,10 +9,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/tailscale/tailcat"
@@ -39,12 +43,64 @@ func main() {
 		err = stats()
 	case "map":
 		err = serveMaps()
+	case "forward":
+		err = forwardTCP()
 	default:
-		err = errors.New("expected the provision, reject, session, stats, or map smoke test mode")
+		err = errors.New("expected the provision, reject, session, stats, map, or forward smoke test mode")
 	}
 	if err != nil {
 		slog.Error("smoke test fixture", "error", err)
 		os.Exit(1)
+	}
+}
+
+func forwardTCP() error {
+	specs := strings.Split(os.Getenv("AMARCONNECT_SMOKE_FORWARD"), ",")
+	if len(specs) == 0 || specs[0] == "" {
+		return errors.New("TCP forward mappings are required")
+	}
+	for _, spec := range specs {
+		portText, target, ok := strings.Cut(spec, "=")
+		port, err := strconv.ParseUint(portText, 10, 16)
+		if !ok || err != nil || port == 0 || target == "" {
+			return fmt.Errorf("invalid TCP forward mapping %q", spec)
+		}
+		listener, err := net.Listen("tcp", net.JoinHostPort("", portText))
+		if err != nil {
+			return fmt.Errorf("listen for TCP forward on port %d: %w", port, err)
+		}
+		fmt.Printf("tcp forward ready port=%d target=%s\n", port, target)
+		go func(listener net.Listener, target string, port uint16) {
+			for {
+				conn, err := listener.Accept()
+				if err != nil {
+					return
+				}
+				go forwardConnection(conn, target, uint16(port))
+			}
+		}(listener, target, uint16(port))
+	}
+	select {}
+}
+
+func forwardConnection(in net.Conn, target string, port uint16) {
+	defer in.Close()
+	out, err := net.DialTimeout("tcp", target, 5*time.Second)
+	if err != nil {
+		fmt.Printf("tcp forward failed port=%d target=%s error=%v\n", port, target, err)
+		return
+	}
+	defer out.Close()
+	fmt.Printf("tcp forward connected port=%d target=%s\n", port, target)
+	go func() {
+		_, _ = io.Copy(out, in)
+		if conn, ok := out.(*net.TCPConn); ok {
+			_ = conn.CloseWrite()
+		}
+	}()
+	_, _ = io.Copy(in, out)
+	if conn, ok := in.(*net.TCPConn); ok {
+		_ = conn.CloseWrite()
 	}
 }
 

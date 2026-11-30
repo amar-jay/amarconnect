@@ -170,7 +170,7 @@ and control clients. `derp.bytes_sent` counts relayed payload bytes, and
 `admission_reloads` counts successful allowlist reloads, and
 `revocation_requests` counts requests to disconnect a revoked node.
 `SIGTERM` shuts down HTTPS and disconnects active DERP sessions. The
-[Docker smoke test](../examples/README.md#run-the-smoke-test-in-docker)
+[Docker smoke test](../examples/README.md#run-the-complete-scenario)
 checks forwarding across two relays, allowlist reload and revocation,
 failover, and a live endpoint replacement.
 

@@ -1,138 +1,139 @@
 # Example projects
 
-`examples/` contains small, consumer-side Go projects that show how independent
-device daemons can use Amarconnect. They are illustrative projects, not part of
-the Amarconnect library or required services. Each device has its own Go module,
-`project.toml`, daemons, schemas, and generated bindings. The examples simulate
-robotics capabilities; they do not require hardware.
+These four consumer projects simulate a small robot fleet using independent
+Linux services. Each device has its own Go module, daemons, schemas, and local
+`connectd`. Services talk to their local broker over Unix sockets; device
+daemons do not call each other directly. The examples use simulated inputs, so
+they need no hardware.
 
-Together, the four projects demonstrate local request/reply and pub/sub,
-recoverable state, transient telemetry, and authorized reads between devices:
-
-| Project | Daemons | What it illustrates |
+| Device | Daemons | Role |
 |---|---|---|
-| [`a/`](a/) — Device A | `hellod` | A local service and pub/sub demo, plus a client that combines Wi-Fi state and motion data read from B. |
-| [`b/`](b/) — Device B | `wifid`, `motiond` | A stateful Wi-Fi provider with a cached, recoverable snapshot, and a motion publisher whose newer samples supersede older ones. |
-| [`c/`](c/) — Device C | `monitord` | A separate monitoring client that reads B's Wi-Fi and motion data through the full broker's Tailcat fallback. |
-| [`d/`](d/) — Device D | `quicmonitord` | A separate monitoring client that reads the same data through the full broker's QUIC fallback. |
+| [A](a/) — operator console | `operatord` | Reads the robot's safety status from C through A's broker and authenticated TCP/TLS. |
+| [B](b/) — base platform | `wifid`, `motiond` | Maintains recoverable Wi-Fi state and publishes replaceable accelerometer telemetry. |
+| [C](c/) — safety supervisor | `safetyd`, `alertd` | Reads B's state and telemetry plus D's fused IMU, evaluates freshness and tilt, publishes retained safety state, and serves a typed status call. |
+| [D](d/) — sensor-fusion node | `gyrod`, `imud` | Combines local gyro readings with B's acceleration and serves fused orientation to C. |
 
-Each device runs its own `connectd`; services communicate with that local
-broker over a Unix socket. A reads B over mutually authenticated TCP/TLS. C
-uses the full broker and is configured to exercise Tailcat when its direct TCP
-and QUIC paths are unavailable. D uses the full broker and exercises QUIC
-after its TCP connection attempt fails. The [Docker smoke test](smoke-test.sh)
-puts all four projects in separate containers and routes C's Tailcat traffic
-through `relayd`.
+### Device and service topology
 
-The Go modules currently use a local `replace` directive to build against the
-Amarconnect checkout at the repository root. This keeps the examples useful
-while developing the library; they are not standalone templates for publishing
-or installing an Amarconnect release.
+```mermaid
+flowchart LR
+  subgraph A["Device A · operator console"]
+    A_operator["operatord"]
+    A_broker["connectd"]
+    A_operator <-->|"Unix socket"| A_broker
+  end
 
-## Run A and B locally
+  subgraph B["Device B · base platform"]
+    B_wifi["wifid"]
+    B_motion["motiond<br/>simulated accelerometer"]
+    B_broker["connectd-full"]
+    B_wifi <-->|"Unix socket"| B_broker
+    B_motion -->|"publish motion.acceleration"| B_broker
+  end
 
-From the repository root, build the CLI and broker, generate a demo
-certificate bundle, and build the two projects:
+  subgraph C["Device C · safety supervisor"]
+    C_safety["safetyd"]
+    C_alert["alertd"]
+    C_broker["connectd-full"]
+    C_safety <-->|"Unix socket"| C_broker
+    C_alert <-->|"watch retained safety.state"| C_broker
+  end
+
+  subgraph D["Device D · sensor fusion"]
+    D_gyro["gyrod<br/>simulated gyroscope"]
+    D_imu["imud"]
+    D_broker["connectd-full"]
+    D_gyro -->|"publish gyro.angular_velocity"| D_broker
+    D_broker -->|"local gyro subscription"| D_imu
+    D_imu -->|"publish imu.orientation"| D_broker
+  end
+
+  A_broker <-->|"mTLS TCP/TLS · safety/status"| C_broker
+  C_broker <-->|"Tailcat fallback · Wi-Fi and acceleration"| B_broker
+  D_broker <-->|"mTLS TCP/TLS · acceleration"| B_broker
+  C_broker <-->|"mTLS TCP/TLS · imu.orientation"| D_broker
+
+  subgraph RelayMesh["DERP relay mesh"]
+    R1["relayd 1"]
+    R2["relayd 2"]
+    R1 <-->|"mesh forwarding"| R2
+  end
+  B_broker -.->|"outbound Tailcat session"| R1
+  C_broker -.->|"outbound Tailcat session"| R2
+```
+
+The brokers route all cross-device requests and subscriptions. B's Wi-Fi status
+is state that can be queried again after missed updates; accelerometer and gyro
+samples are telemetry where a newer sample supersedes an older one. D fuses B's
+latest acceleration with its gyro stream and publishes orientation. C consumes
+those inputs through its broker, evaluates a simple illustrative health policy,
+and makes current safety state available locally and to authorized peer A.
+The tilt threshold is a demonstration value, not a robotics safety
+recommendation or certified safety controller.
+
+## Run the complete scenario
+
+The full Docker smoke test is the application-level end-to-end setup. It builds
+all four projects and provisions temporary mTLS certificates, Tailcat
+identities, relay maps, and two relays:
 
 ```sh
-make build
-make connectd-lite connectd-full
-./bin/connectc certs --out examples/tls \
-  device-a.amarconnect.test \
-  device-b.amarconnect.test
+sh examples/integration/full-system.sh
+```
+
+It requires Go, Make, OpenSSL 3 or later, and a working local Docker daemon.
+The test checks that A reads C over TCP/TLS; C reads B through the Tailcat
+fallback and D over TCP/TLS; D fuses B's acceleration with its gyro input; and
+`alertd` receives C's safety state locally. It also exercises local service
+availability during a peer outage, relay authorization and recovery, map
+updates, and relay failover. Temporary containers, networks, and credentials
+are removed on exit. Set `GO` to select a Go executable or `DEMO_IMAGE` to use
+a different container image.
+
+## Test network paths independently
+
+The networking suite runs two isolated B/C/D tests. Device containers each
+join a distinct Docker network, so they cannot reach one another through shared
+network membership:
+
+```sh
+sh examples/integration/network-suite.sh
+```
+
+The `direct` scenario places a transparent TCP-forwarding gateway between
+those networks and verifies B–C, B–D, and C–D connections using the brokers'
+end-to-end mTLS identities. The `derp` scenario disables C's direct routes
+to B, uses three DERP relays for that peer path, then takes two relays down in
+turn and verifies the safety state remains ready through the surviving relay.
+The gateway forwards bytes only; TLS remains between the device brokers. Run
+one with `sh examples/integration/network-scenario.sh direct` or
+`sh examples/integration/network-scenario.sh derp`.
+
+These tests use the same Go, Make, OpenSSL, and Docker requirements. Each test
+creates and removes its own networks, containers, and credentials.
+
+## Build and inspect individual projects
+
+Each device is an independent Go module. Build its daemon binaries from the
+repository root:
+
+```sh
 make -C examples/a build
 make -C examples/b build
+make -C examples/c build
+make -C examples/d build
 ```
 
-`connectc certs` creates a new CA and certificates for both brokers. Generate
-the complete bundle together; each project reads its certificate paths from
-`project.toml`. B uses its QUIC listener, so it runs `connectd-full`; A uses
-the lite `connectd` binary.
+The checked-in project configs describe the broker endpoints and peer
+permissions. They use demonstration addresses and credentials; the smoke test
+renders container-specific configuration and provisions credentials rather
+than relying on those local defaults. See the [A](a/README.md), [B](b/README.md),
+[C](c/README.md), and [D](d/README.md) walkthroughs for each daemon's
+responsibilities.
 
-Start the brokers and daemons in separate terminals:
-
-```sh
-# Terminal 1, repository root
-./bin/connectd --config examples/a/project.toml
-
-# Terminal 2, repository root
-./bin/connectd-full --config examples/b/project.toml
-
-# Terminal 3, repository root
-go -C examples/a run ./hellod serve
-
-# Terminals 4 and 5, repository root
-go -C examples/b run ./wifid serve
-go -C examples/b run ./motiond publish
-```
-
-Then try the local greeting/pub-sub flow and the remote status read:
-
-```sh
-go -C examples/a run ./hellod demo
-go -C examples/b run ./wifid enable
-go -C examples/a run ./hellod status
-```
-
-`hellod demo` exercises a local typed call, a subscription snapshot and update,
-and a latest-value read. `hellod status` combines a Wi-Fi call and the latest
-motion sample from B. To inspect B's state and telemetry directly, use
-`go -C examples/b run ./wifid watch` or
-`go -C examples/b run ./motiond watch`.
-
-This is a local-machine topology for trying the projects, not a production
-deployment recipe. The checked-in configs use loopback endpoints and
-demonstration certificates. For network configuration, peer permissions, and
-certificate guidance, see [`docs/network.md`](../docs/network.md).
-
-## Device C: remote monitoring
-
-C is a separate project and daemon; it is not a helper embedded in A or B.
-`monitord` reads B through C's local broker, so C remains an ordinary Amarconnect
-consumer while the broker selects a remote transport. Its config and receiver
-template are under [`c/`](c/). The repeatable setup for C's temporary
-credentials and relay map is handled by the smoke test rather than by a
-standalone manual runner.
-
-## Device D: QUIC monitoring
-
-D runs `quicmonitord` as another independent client daemon. Its configuration makes the TCP
-peer endpoint unavailable and uses B's QUIC listener, demonstrating QUIC
-fallback for a normal client of the local broker. See the [D walkthrough](d/README.md)
-for the local setup. The Docker smoke test also verifies this path.
-
-## Run the smoke test in Docker
-
-From the repository root, run the full integration smoke test:
-
-```sh
-sh examples/smoke-test.sh
-```
-
-It requires Go, Make, OpenSSL 3 or later, and a working local Docker daemon. The
-script builds all four projects, `connectd-full`, `connectc`, and `relayd`,
-then provisions temporary certificates and Tailcat identities. It runs the
-devices and relay infrastructure in containers and checks that:
-
-- A can read B over TCP/TLS, D can read B over QUIC after its TCP connection
-  fails, and C can read B through Tailcat and the DERP relay mesh after its
-  direct paths fail.
-- Local messaging continues during a peer-network outage, and A can read B
-  again after connectivity returns.
-- Relay admission rejects an unlisted node, and reloading the allowlist
-  revokes existing sessions without disconnecting other authorized sessions.
-- Devices follow managed DERP map updates, retain the last valid map when an
-  update is invalid, and recover when a relay is lost or returns.
-
-The test creates temporary containers, networks, and credentials, then removes
-them on exit. Set `GO` to select a Go executable or `DEMO_IMAGE` to choose a
-different container image.
-
-## Schemas and project walkthroughs
-
-Each project keeps its FlatBuffers schemas in `schema/` and checked-in generated
-bindings in `gen/` or beside its daemon code. If you change a schema, regenerate
-that project's bindings from the repository root:
+Schemas live in each project's `schema/` directory, with generated bindings
+checked in. After changing a schema, regenerate its bindings from the
+repository root:
 
 ```sh
 make -C examples/a bindings CONNECTC=../../bin/connectc
@@ -141,8 +142,6 @@ make -C examples/c bindings CONNECTC=../../bin/connectc
 make -C examples/d bindings CONNECTC=../../bin/connectc
 ```
 
-See the individual [A](a/README.md), [B](b/README.md), [C](c/README.md), and
-[D](d/README.md) walkthroughs for project-specific details. For a new project scaffold, start
-with [`docs/examples.md`](../docs/examples.md); the examples here are meant to
-show how consumer projects use the library, not to define the only way to
-structure an application.
+The projects use a local Go `replace` directive to build against this
+Amarconnect checkout. For a new consumer-project scaffold, see
+[`docs/examples.md`](../docs/examples.md).

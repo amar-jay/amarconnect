@@ -1,42 +1,28 @@
-# Device C · Tailcat monitor
+# Device C · safety supervisor
 
-C runs `monitord`, an independent daemon that polls device B's Wi-Fi status
-and latest motion sample through its local broker. A still runs `hellod` and
-reads the same device over TCP/TLS. B runs `wifid` and `motiond` and serves both
-peers from one broker.
+C runs two independent services. `safetyd` polls Wi-Fi and acceleration from B
+and fused orientation from D through C's local broker. It evaluates input
+freshness and a demonstration tilt threshold, publishes recoverable
+`safety.state`, and serves the typed `safety/status` operation. `alertd` watches
+that local state and reports health transitions. A is authorized to read only
+C's safety status through mutually authenticated TCP/TLS.
 
-Run the [container smoke test](../README.md#run-the-smoke-test-in-docker)
-from the repository root:
+The safety calculation is illustrative only; its threshold is not a robotics
+safety recommendation or a certified controller. A missing or stale input
+degrades the reported state rather than preventing C from serving local
+requests.
 
-```sh
-sh examples/smoke-test.sh
-```
+The [Docker smoke test](../README.md#run-the-complete-scenario) provisions
+temporary credentials and runs the full topology. It exercises C's Tailcat
+fallback for reads from B, its TCP/TLS read from D, local safety-state
+publication and watching, and A's TCP/TLS status read. The checked-in
+[`project.toml`](project.toml) and [`receiver.toml.in`](receiver.toml.in)
+define the peer routes and narrow read permissions used by that setup.
 
-The test starts all four devices in separate containers and provisions
-temporary mTLS and Tailcat credentials. It prints `A over TCP/TLS` and
-`C watch over DERP` results with enabled Wi-Fi and a motion sample. B and C
-use separate Docker networks and start on different `relayd` containers
-in the same DERP region.
+For isolated network-path coverage with B, C, and D only, run
+[`network-suite.sh`](../integration/network-suite.sh). It verifies routed mTLS
+TCP/TLS without shared device networks, then Tailcat fallback through a
+three-relay mesh with sequential relay failures.
 
-The [C config](project.toml) points TCP and QUIC at unused loopback ports
-inside C's container to exercise both fallback steps. The
-[B receiver template](receiver.toml.in) allows A and C to read `wifi/status`
-and `motion.acceleration`. The runner renders B's TCP listener and C's
-generated node key into B's config.
-
-## Build and run the monitor separately
-
-```sh
-make -C examples/c build
-```
-
-The checked-in [project.toml](project.toml) is C's broker configuration.
-Provision C's mTLS files under `examples/tls/` and its Tailcat identity and
-B's private address file under `examples/c/secrets/`, or edit the paths in
-the config. With C's full broker running, start the monitor from `examples/c`.
-Use `./bin/monitord status` for one JSON sample or `./bin/monitord watch`
-for continuous polling. The watch keeps polling after
-temporary read errors. C owns its Go module, schemas, and generated bindings.
-
-See the [relayd setup guide](../../docs/relayd.md) for running a fleet relay
-with persistent identities.
+Build C's daemons from the repository root with `make -C examples/c build`.
+The generated bindings and schemas are maintained in this project's module.

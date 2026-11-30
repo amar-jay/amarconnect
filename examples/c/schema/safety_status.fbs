@@ -1,0 +1,30 @@
+namespace safety;
+
+attribute "connect_name";
+attribute "connect_call";
+attribute "connect_state";
+
+enum Level:ubyte { Unknown, Ready, Degraded, Alert }
+
+table Status (
+  connect_name: "SafetyStatus",
+  connect_call: "safety.status",
+  connect_state: "safety.state"
+) {
+  evaluated_at_unix_nanos:long;
+  level:Level;
+  reason:string;
+  wifi_available:bool;
+  wifi_enabled:bool;
+  acceleration_fresh:bool;
+  acceleration_at_unix_nanos:long;
+  acceleration_z:double;
+  orientation_fresh:bool;
+  orientation_at_unix_nanos:long;
+  roll_radians:double;
+  pitch_radians:double;
+  yaw_radians:double;
+}
+
+root_type Status;
+file_identifier "SAFE";

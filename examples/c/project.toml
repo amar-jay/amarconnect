@@ -1,9 +1,14 @@
 socket = "/tmp/amarconnect-c.sock"
 
+[services]
+safety = "/tmp/amarconnect-c-safety.sock"
+
 [network]
 certificate = "../tls/device-c.pem"
 private_key = "../tls/device-c.key"
 ca = "../tls/ca.pem"
+listen = "0.0.0.0:17468"
+read_calls = ["safety/status"]
 
 [network.tailcat]
 client_key_file = "secrets/client.private.json"
@@ -21,3 +26,14 @@ peer = "device-b"
 
 [topic_aliases."motion.acceleration"]
 peer = "device-b"
+
+[network.peers.device-d]
+identity = "device-d.amarconnect.test"
+address = "127.0.0.1:17467"
+
+[topic_aliases."imu.orientation"]
+peer = "device-d"
+
+[network.peers.device-a]
+identity = "device-a.amarconnect.test"
+allow_calls = ["safety/status"]
