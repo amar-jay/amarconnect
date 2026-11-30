@@ -15,17 +15,20 @@ import (
 
 const amarconnectModule = "github.com/amar-jay/amarconnect"
 
-//go:embed philosopherd.go.tmpl
+//go:embed templates/project/philosopherd/main.go.tmpl
 var philosopherDaemon string
 
-//go:embed waiterd.go.tmpl
+//go:embed templates/project/waiterd/main.go.tmpl
 var waiterDaemon string
 
-//go:embed forks.fbs.tmpl
+//go:embed templates/project/schema/forks.fbs.tmpl
 var forkSchema string
 
-//go:embed table_status.fbs.tmpl
+//go:embed templates/project/schema/table_status.fbs.tmpl
 var tableStatusSchema string
+
+//go:embed templates/project/project.toml
+var projectConfig string
 
 func initCommand() *cli.Command {
 	return &cli.Command{
@@ -101,7 +104,7 @@ func initProject(ctx context.Context, dir, module, checkout string) error {
 		{"waiterd/main.go", strings.ReplaceAll(waiterDaemon, "{{MODULE}}", module)},
 		{"schema/forks.fbs", forkSchema},
 		{"schema/table_status.fbs", tableStatusSchema},
-		{"project.toml", "socket = \"/tmp/amarconnect.sock\"\n\n[services]\nwaiter = \"/tmp/amarconnect-waiterd.sock\"\n"},
+		{"project.toml", projectConfig},
 		{".gitignore", "/bin/\n"},
 	}
 	for _, file := range files {

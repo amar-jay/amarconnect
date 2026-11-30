@@ -16,7 +16,7 @@ import (
 	"github.com/urfave/cli/v3"
 )
 
-//go:embed bindings.go.tmpl
+//go:embed templates/bindings.go.tmpl
 var bindingsTemplate string
 
 type binding struct {
