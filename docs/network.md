@@ -28,7 +28,7 @@ even when its TCP address is an IP. TLS 1.3 and ALPN `amarconnect/1` are require
 
 ## Optional QUIC fallback
 
-Use `make build-full` and run `bin/connectd-full` for QUIC or Tailcat.
+Use `make connectd-full` and run `bin/connectd-full` for QUIC or Tailcat.
 
 Set `quic_listen` in the receiving broker's `[network]` table and
 `quic_address` in the originating broker's entry for that peer. Both take

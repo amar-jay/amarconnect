@@ -35,6 +35,10 @@ make test
 make vet
 ```
 
+`make test` and `make vet` check the QUIC, Tailcat, and full broker
+modules. These checks require Go 1.27.4 or later. Run `go test ./...` and
+`go vet ./...` from the repository root to check the root module on Go 1.26.
+
 Keep reusable library code in the root package or subpackages. Add each binary
 as a `package main` under `cmd/<name>/`; `make build` discovers these directories
 and writes their binaries to `bin/<name>`.
@@ -56,8 +60,8 @@ library APIs stay outside `internal/`.
 ## connectd
 
 Run `make build` and start `./bin/connectd` for Unix and TCP/TLS. The
-`make build-lite` target builds the same broker as `bin/connectd-lite`.
-Use `make build-full` with Go 1.27.4 or later to build `bin/connectd-full`
+`make connectd-lite` target builds the same broker as `bin/connectd-lite`.
+Use `make connectd-full` with Go 1.27.4 or later to build `bin/connectd-full`
 with QUIC and embedded Tailcat.
 See [transport and schema generation](docs/transport.md) for wire details and
 [local messaging examples](docs/examples.md) for clients and service providers.

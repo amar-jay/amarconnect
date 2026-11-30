@@ -4,7 +4,7 @@ FLATC ?= flatc
 FULL_MODULES := internal/transport/quic internal/transport/tailcat cmd/connectd/full
 COMMANDS := $(patsubst cmd/%/,%,$(wildcard cmd/*/))
 
-.PHONY: all build build-lite build-full test test-full vet vet-full fmt tidy schema clean help
+.PHONY: all build connectd-lite connectd-full test vet fmt tidy schema clean help
 
 all: build
 
@@ -71,12 +71,10 @@ clean:
 
 help:
 	@echo "build  Build cmd/<name>/ packages into $(BIN_DIR)/ (default)"
-	@echo "build-lite  Build connectd-lite with Unix and TCP/TLS"
-	@echo "build-full  Build connectd-full with QUIC and Tailcat (Go 1.27.4+)"
-	@echo "test   Run tests in the root module"
-	@echo "test-full  Run tests in the full broker and transport modules"
-	@echo "vet    Run Go static checks in the root module"
-	@echo "vet-full   Run Go static checks in the full broker and transport modules"
+	@echo "connectd-lite  Build connectd-lite with Unix and TCP/TLS"
+	@echo "connectd-full  Build connectd-full with QUIC and Tailcat (Go 1.27.4+)"
+	@echo "test   Run Go tests in the QUIC, Tailcat, and full broker modules"
+	@echo "vet    Run Go static checks in the QUIC, Tailcat, and full broker modules"
 	@echo "fmt    Format Go packages"
 	@echo "tidy   Update module dependencies"
 	@echo "schema Regenerate FlatBuffers bindings (downloads flatc on Linux x86-64 if missing)"
