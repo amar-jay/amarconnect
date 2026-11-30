@@ -22,11 +22,13 @@ allow_topics = ["motion.acceleration"]
 Certificate paths are relative to the config file. The peer entry grants the
 named peer permission to read **from this device**. Configure the reciprocal
 peer on the other device and grant only the access that device should expose.
-With both listen addresses omitted, the broker is outbound-only. An omitted
+With all peer listeners omitted, the broker is outbound-only. An omitted
 peer address makes that entry inbound-only. The exact DNS SAN identifies the peer
 even when its TCP address is an IP. TLS 1.3 and ALPN `amarconnect/1` are required.
 
 ## Optional QUIC fallback
+
+Use `make build-full` and run `bin/connectd-full` for QUIC or Tailcat.
 
 Set `quic_listen` in the receiving broker's `[network]` table and
 `quic_address` in the originating broker's entry for that peer. Both take
@@ -44,6 +46,68 @@ TCP first again.
 
 The receiver's UDP endpoint must be reachable. NAT or firewalls may require
 UDP forwarding. A failed UDP listener leaves Unix and TCP serving available.
+
+## Optional Tailcat fallback
+
+The full broker embeds Tailcat. DERP introduces the peers, then Tailcat
+attempts direct UDP hole punching and can relay traffic when that fails.
+Use the [Tailcat CLI](https://github.com/tailscale/tailcat#saved-keys) once to
+provision identities:
+
+```sh
+# Receiver
+tailcat genkey --key=default --fixed-region
+# Originator
+tailcat genkey --client --key=client-default
+```
+
+Keep the printed receiver address private. Copy it to a file on the
+originator, and copy the printed client public node key to the receiver's
+peer configuration. Install private keys and address files with mode
+`0600`. Paths below are relative to each device's `project.toml`.
+
+Receiver:
+
+```toml
+[network.tailcat]
+server_key_file = "secrets/default.private.json"
+listen_port = 7443
+
+[network.peers.device-a]
+identity = "device-a.robots.example"
+tailcat_node_key = "nodekey:REPLACE_WITH_CLIENT_PUBLIC_KEY"
+allow_topics = ["motion.acceleration"]
+```
+
+Originator:
+
+```toml
+[network.tailcat]
+client_key_file = "secrets/client-default.private.json"
+
+[network.peers.device-b]
+identity = "device-b.robots.example"
+address = "192.168.1.21:7443"
+quic_address = "192.168.1.21:7444"
+tailcat_addr_file = "secrets/device-b.tailcat"
+tailcat_port = 7443
+```
+
+Use the usual `[network]` certificate, private key, and CA settings on both
+devices. The embedded listener serves only its virtual broker port. The
+saved key, pre-shared key, and fixed DERP region keep the receiver address
+stable across restarts. Restart the broker to load rotated keys or address
+files. If upgrading from the loopback sidecar configuration, stop the
+sidecar and replace `tailcat_address` with `tailcat_addr_file` and
+`tailcat_port`.
+
+With Tailcat configured, the broker gives QUIC one second to connect and
+tries Tailcat only after eligible failures on both direct paths. The
+five-second request deadline covers all attempts. A cold DERP connection
+can use up the remaining time. A later read may succeed once the path is
+established. Tailcat streams still use Amarconnect mutual TLS and the same
+gateway permissions. Each request prefers TCP again, while the Tailcat
+client can keep its underlying network session.
 
 ## Choosing a local endpoint
 

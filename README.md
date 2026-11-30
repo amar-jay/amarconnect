@@ -16,19 +16,14 @@ replace them; state such as Wi-Fi status needs a way to query the current value
 and catch up after a missed update, even if nothing changes again; and commands
 need replies describing their outcomes, with a missing reply leaving the outcome
 unknown rather than proving failure. High-throughput payloads such as video are
-outside the current scope. This is the intended architecture; the current
-implementation supports local request/reply and pub/sub over Unix sockets using FlatBuffers.
+outside the current scope. Local request/reply and pub/sub use FlatBuffers over
+Unix sockets. See the [ZeroMQ Guide reading notes](docs/zguide.md) for the
+messaging patterns.
 
-Possible future directions include Tailscale/tailcat for IoT-style device
-connectivity and QUIC for high-throughput data such as video. These are hypotheses
-to evaluate, not chosen dependencies or committed architecture. References for
-that exploration include the IETF [Media over QUIC (MoQ) work](https://datatracker.ietf.org/wg/moq/documents/)
-and [RTP over QUIC (RoQ) draft](https://datatracker.ietf.org/doc/draft-ietf-avtcore-rtp-over-quic/).
-High-throughput transport remains out of scope for the current implementation.
-
-The current communication scope is local request/reply and publish/subscribe through
-`connectd`. See [ZeroMQ Guide reading notes](docs/zguide.md) for the pattern
-tradeoffs and proposed semantics; no ZeroMQ dependency is used.
+Authorized peer reads use TCP/TLS. The full broker also supports optional
+QUIC and embedded Tailcat fallbacks.
+Tailcat attempts NAT hole punching and can relay traffic when a direct path
+is unavailable. See [inter-device reads](docs/network.md) for configuration.
 
 See [local messaging examples](docs/examples.md) for runnable demos.
 
@@ -60,7 +55,10 @@ library APIs stay outside `internal/`.
 
 ## connectd
 
-Run `make build` and start `./bin/connectd`.
+Run `make build` and start `./bin/connectd` for Unix and TCP/TLS. The
+`make build-lite` target builds the same broker as `bin/connectd-lite`.
+Use `make build-full` with Go 1.27.4 or later to build `bin/connectd-full`
+with QUIC and embedded Tailcat.
 See [transport and schema generation](docs/transport.md) for wire details and
 [local messaging examples](docs/examples.md) for clients and service providers.
 

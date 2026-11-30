@@ -24,10 +24,20 @@ type tcpConnectError struct{ error }
 func (e tcpConnectError) Unwrap() error { return e.error }
 
 func (t *peerTLS) dialTCP(ctx context.Context, address, identity string, connectTimeout time.Duration) (net.Conn, error) {
-	return transport.Dial(ctx, func() (net.Conn, error) {
+	return t.dialTLS(ctx, identity, func() (net.Conn, error) {
 		raw, err := (&net.Dialer{Timeout: connectTimeout}).DialContext(ctx, "tcp", address)
 		if err != nil {
 			return nil, tcpConnectError{err}
+		}
+		return raw, nil
+	})
+}
+
+func (t *peerTLS) dialTLS(ctx context.Context, identity string, dial func() (net.Conn, error)) (net.Conn, error) {
+	return transport.Dial(ctx, func() (net.Conn, error) {
+		raw, err := dial()
+		if err != nil {
+			return nil, err
 		}
 		conn := tls.Client(raw, t.clientConfig(identity, peerProtocol))
 		if err := conn.HandshakeContext(ctx); err != nil {
@@ -45,10 +55,14 @@ func (t *peerTLS) serveTCP(ctx context.Context, address string, slots chan struc
 	if err != nil {
 		return err
 	}
+	slog.Info("TCP peer listener ready", "address", listener.Addr())
+	return t.serveTLS(ctx, listener, slots, handshakeTimeout, resolve, handle)
+}
+
+func (t *peerTLS) serveTLS(ctx context.Context, listener net.Listener, slots chan struct{}, handshakeTimeout time.Duration, resolve func([]string) (string, error), handle func(context.Context, string, net.Conn)) error {
 	defer listener.Close()
 	stop := context.AfterFunc(ctx, func() { listener.Close() })
 	defer stop()
-	slog.Info("TCP peer listener ready", "address", listener.Addr())
 	for {
 		raw, err := transport.Accept(ctx, listener)
 		if err != nil {

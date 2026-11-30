@@ -5,7 +5,14 @@ import (
 	"strings"
 )
 
+type TailcatConfig struct {
+	ServerKeyFile string `toml:"server_key_file"`
+	ClientKeyFile string `toml:"client_key_file"`
+	ListenPort    uint16 `toml:"listen_port"`
+}
+
 type Config struct {
+	Tailcat     *TailcatConfig  `toml:"tailcat"`
 	QUICListen  string          `toml:"quic_listen"`
 	Listen      string          `toml:"listen"`
 	Certificate string          `toml:"certificate"`
@@ -15,12 +22,28 @@ type Config struct {
 }
 
 type Peer struct {
-	QUICAddress    string   `toml:"quic_address"`
-	MaxConnections int      `toml:"max_connections"`
-	Address        string   `toml:"address"`
-	Identity       string   `toml:"identity"`
-	AllowCalls     []string `toml:"allow_calls"`
-	AllowTopics    []string `toml:"allow_topics"`
+	TailcatAddrFile string   `toml:"tailcat_addr_file"`
+	TailcatPort     uint16   `toml:"tailcat_port"`
+	TailcatNodeKey  string   `toml:"tailcat_node_key"`
+	TailcatAddress  string   `toml:"tailcat_address"`
+	QUICAddress     string   `toml:"quic_address"`
+	MaxConnections  int      `toml:"max_connections"`
+	Address         string   `toml:"address"`
+	Identity        string   `toml:"identity"`
+	AllowCalls      []string `toml:"allow_calls"`
+	AllowTopics     []string `toml:"allow_topics"`
+}
+
+func (config Config) UsesTailcat() bool {
+	if config.Tailcat != nil {
+		return true
+	}
+	for _, peer := range config.Peers {
+		if peer.TailcatAddrFile != "" || peer.TailcatPort != 0 || peer.TailcatNodeKey != "" {
+			return true
+		}
+	}
+	return false
 }
 
 func (config Config) validate() error {

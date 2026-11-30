@@ -3,7 +3,7 @@ BIN_DIR ?= bin
 FLATC ?= flatc
 COMMANDS := $(patsubst cmd/%/,%,$(wildcard cmd/*/))
 
-.PHONY: all build test vet fmt tidy schema clean help
+.PHONY: all build build-lite build-full test vet fmt tidy schema clean help
 
 all: build
 
@@ -17,6 +17,14 @@ else
 		$(GO) build -o "$(BIN_DIR)/$$command" "./cmd/$$command"; \
 	done
 endif
+
+build-lite:
+	@mkdir -p "$(BIN_DIR)"
+	$(GO) build -o "$(BIN_DIR)/connectd-lite" ./cmd/connectd
+
+build-full:
+	@mkdir -p "$(BIN_DIR)"
+	GOWORK=off $(GO) -C cmd/connectd/full build -tags connectd_full -o "$(abspath $(BIN_DIR))/connectd-full" .
 
 test:
 	$(GO) test ./...
@@ -58,6 +66,8 @@ clean:
 
 help:
 	@echo "build  Build cmd/<name>/ packages into $(BIN_DIR)/ (default)"
+	@echo "build-lite  Build connectd-lite with Unix and TCP/TLS"
+	@echo "build-full  Build connectd-full with QUIC and Tailcat (Go 1.27.4+)"
 	@echo "test   Run all tests"
 	@echo "vet    Run Go static checks"
 	@echo "fmt    Format Go packages"

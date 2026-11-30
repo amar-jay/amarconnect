@@ -1,14 +1,21 @@
+//go:build connectd_full
+
 package peerrpc
 
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"log/slog"
 	"net"
+	"syscall"
+	"time"
 
 	"amarconnect/internal/transport"
 	"github.com/quic-go/quic-go"
 )
+
+const QUICAvailable = true
 
 const quicPeerProtocol = "amarconnect-quic/1"
 
@@ -24,14 +31,36 @@ type quicPeerConn struct{ quicStream }
 
 func (c quicPeerConn) Close() error { return c.conn.CloseWithError(0, "") }
 
-func (t *peerTLS) dialQUIC(ctx context.Context, address, identity string) (net.Conn, error) {
+type quicConnectError struct{ error }
+
+func (e quicConnectError) Unwrap() error { return e.error }
+
+func canFallbackQUIC(err error) bool {
+	var connectErr quicConnectError
+	var dnsErr *net.DNSError
+	if !errors.As(err, &connectErr) || errors.As(err, &dnsErr) {
+		return false
+	}
+	var handshakeTimeout *quic.HandshakeTimeoutError
+	return errors.As(err, &handshakeTimeout) || errors.Is(err, context.DeadlineExceeded) ||
+		errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, syscall.ENETUNREACH) ||
+		errors.Is(err, syscall.EHOSTUNREACH) || errors.Is(err, syscall.ETIMEDOUT)
+}
+
+func (t *peerTLS) dialQUIC(ctx context.Context, address, identity string, timeout time.Duration) (net.Conn, error) {
 	return transport.Dial(ctx, func() (net.Conn, error) {
-		conn, err := quic.DialAddr(ctx, address, t.clientConfig(identity, quicPeerProtocol), &quic.Config{
+		dialCtx := ctx
+		cancel := func() {}
+		if timeout > 0 {
+			dialCtx, cancel = context.WithTimeout(ctx, timeout)
+		}
+		conn, err := quic.DialAddr(dialCtx, address, t.clientConfig(identity, quicPeerProtocol), &quic.Config{
 			MaxIncomingStreams:    -1,
 			MaxIncomingUniStreams: -1,
 		})
+		cancel()
 		if err != nil {
-			return nil, err
+			return nil, quicConnectError{err}
 		}
 		stream, err := conn.OpenStreamSync(ctx)
 		if err != nil {

@@ -1,4 +1,4 @@
-package main
+package app
 
 import (
 	"context"
@@ -15,7 +15,7 @@ import (
 
 var _ peers.Transport = (*peerrpc.PeerRPC)(nil)
 
-func run(ctx context.Context, cfg config, configDir string) error {
+func run(ctx context.Context, cfg config, configDir string, tailcatFactory TailcatFactory) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	ctx = transport.WithConnectionBudget(ctx, 256, 192)
@@ -26,10 +26,27 @@ func run(ctx context.Context, cfg config, configDir string) error {
 		config := cfg.Network
 		endpoints := make(map[string]peerrpc.PeerEndpoint, len(config.Peers))
 		for name, peer := range config.Peers {
-			endpoints[name] = peerrpc.PeerEndpoint{Address: peer.Address, QUICAddress: peer.QUICAddress, Identity: peer.Identity, MaxConnections: peer.MaxConnections}
+			if peer.TailcatAddress != "" {
+				return fmt.Errorf("peer %q: replace tailcat_address with tailcat_addr_file and tailcat_port", name)
+			}
+			endpoints[name] = peerrpc.PeerEndpoint{Address: peer.Address, QUICAddress: peer.QUICAddress, UseTailcat: peer.TailcatAddrFile != "", Identity: peer.Identity, MaxConnections: peer.MaxConnections}
 		}
-		network, err := peerrpc.NewPeerRPC(config.Listen, config.QUICListen, config.Certificate, config.PrivateKey, config.CA, configDir, endpoints)
+		var tailcat peerrpc.Tailcat
+		if config.UsesTailcat() {
+			if tailcatFactory == nil {
+				return fmt.Errorf("Tailcat requires connectd-full")
+			}
+			var err error
+			tailcat, err = tailcatFactory(*config, configDir)
+			if err != nil {
+				return err
+			}
+		}
+		network, err := peerrpc.NewPeerRPC(config.Listen, config.QUICListen, config.Certificate, config.PrivateKey, config.CA, configDir, endpoints, tailcat)
 		if err != nil {
+			if tailcat != nil {
+				tailcat.Close()
+			}
 			return fmt.Errorf("configure peer transport: %w", err)
 		}
 		gateway, err = peers.New(*config, network)
@@ -37,7 +54,10 @@ func run(ctx context.Context, cfg config, configDir string) error {
 			network.Close()
 			return fmt.Errorf("configure peers: %w", err)
 		}
-		defer gateway.Close()
+		defer func() {
+			cancel()
+			gateway.Close()
+		}()
 	}
 
 	listener, err := listenUnix(cfg.Socket)
@@ -65,7 +85,7 @@ func run(ctx context.Context, cfg config, configDir string) error {
 			}
 		}()
 	}
-	if gateway != nil && (cfg.Network.Listen != "" || cfg.Network.QUICListen != "") {
+	if gateway != nil && (cfg.Network.Listen != "" || cfg.Network.QUICListen != "" || (cfg.Network.Tailcat != nil && cfg.Network.Tailcat.ListenPort != 0)) {
 		go func() {
 			if err := gateway.Serve(ctx, broker.Handle); err != nil && ctx.Err() == nil {
 				slog.Error("peer listener failed", "error", err)

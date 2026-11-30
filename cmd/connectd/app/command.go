@@ -1,16 +1,30 @@
-package main
+package app
 
 import (
 	"context"
 	"fmt"
 	"path/filepath"
 
+	"amarconnect/internal/cliapp"
+	"amarconnect/internal/peers"
+	"amarconnect/internal/transport/peerrpc"
 	"github.com/urfave/cli/v3"
 )
 
-func newCommand() *cli.Command {
+type TailcatFactory func(peers.Config, string) (peerrpc.Tailcat, error)
+
+// Run starts the shared broker command for either build.
+func Run(args []string, tailcat TailcatFactory) int {
+	return cliapp.Run(newCommand(tailcat), args)
+}
+
+func newCommand(tailcat TailcatFactory) *cli.Command {
+	name := "connectd"
+	if tailcat != nil {
+		name = "connectd-full"
+	}
 	return &cli.Command{
-		Name:  "connectd",
+		Name:  name,
 		Usage: "Run the connectd Unix socket server",
 		Flags: []cli.Flag{
 			&cli.StringFlag{Name: "config", Usage: "Path to a TOML configuration file"},
@@ -26,7 +40,7 @@ func newCommand() *cli.Command {
 			if err != nil {
 				return err
 			}
-			return run(ctx, cfg, filepath.Dir(cmd.String("config")))
+			return run(ctx, cfg, filepath.Dir(cmd.String("config")), tailcat)
 		},
 	}
 }

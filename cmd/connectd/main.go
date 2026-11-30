@@ -1,12 +1,12 @@
-// Command connectd runs a hello-world Unix socket server.
+// Command connectd runs the lite Amarconnect broker.
 package main
 
 import (
 	"os"
 
-	"amarconnect/internal/cliapp"
+	"amarconnect/cmd/connectd/app"
 )
 
 func main() {
-	os.Exit(cliapp.Run(newCommand(), os.Args))
+	os.Exit(app.Run(os.Args, nil))
 }
