@@ -12,7 +12,7 @@ from the repository root:
 sh examples/smoke-test.sh
 ```
 
-The test starts all three devices in separate containers and provisions
+The test starts all four devices in separate containers and provisions
 temporary mTLS and Tailcat credentials. It prints `A over TCP/TLS` and
 `C watch over DERP` results with enabled Wi-Fi and a motion sample. B and C
 use separate Docker networks and start on different `relayd` containers

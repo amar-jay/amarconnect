@@ -1,7 +1,8 @@
 # Device B
 
 B runs wifid and motiond. Its broker exposes Wi-Fi status and the latest
-motion sample to device A. See the [two-project walkthrough](../README.md).
+motion sample to device A over TCP/TLS, and it can serve D over QUIC using
+`connectd-full`. See the [two-project walkthrough](../README.md).
 
 ## Broker restart
 

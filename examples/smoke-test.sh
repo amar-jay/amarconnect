@@ -15,6 +15,7 @@ fallback_c="$prefix-fallback-c"
 a="$prefix-a"
 b="$prefix-b"
 c="$prefix-c"
+d="$prefix-d"
 relay1="$prefix-relay1"
 relay2="$prefix-relay2"
 fleet="$prefix-fleet"
@@ -25,14 +26,14 @@ fleet_host=fleet.amarconnect.test
 cleanup() {
     result=$1
     if [ "$result" -ne 0 ]; then
-        for container in "$a" "$b" "$c" "$relay1" "$relay2" "$fleet"; do
+        for container in "$a" "$b" "$c" "$d" "$relay1" "$relay2" "$fleet"; do
             if docker inspect "$container" >/dev/null 2>&1; then
                 docker logs "$container" >&2 || true
             fi
         done
         docker exec "$c" cat /tmp/monitord.log >&2 2>/dev/null || true
     fi
-    docker rm -f "$a" "$b" "$c" "$relay1" "$relay2" "$fleet" >/dev/null 2>&1 || true
+    docker rm -f "$a" "$b" "$c" "$d" "$relay1" "$relay2" "$fleet" >/dev/null 2>&1 || true
     docker network rm "$direct" "$fallback_b" "$fallback_c" >/dev/null 2>&1 || true
     rm -rf -- "$tmp"
 }
@@ -43,9 +44,10 @@ export CGO_ENABLED=0 GOWORK=off
 mkdir -p "$tmp/bin" "$tmp/maps"
 "$go_bin" build -o "$tmp/bin/connectc" ./cmd/connectc
 "$tmp/bin/connectc" certs --out "$tmp/tls" \
-    device-a.amarconnect.test device-b.amarconnect.test device-c.amarconnect.test "$relay1_host" "$relay2_host" "$fleet_host"
+    device-a.amarconnect.test device-b.amarconnect.test device-c.amarconnect.test device-d.amarconnect.test \
+    "$relay1_host" "$relay2_host" "$fleet_host"
 cp "$tmp/tls/fleet.pem" "$tmp/tls/fleet.key" "$tmp/maps/"
-for device in a b c; do
+for device in a b c d; do
     mkdir -p "$tmp/$device/project" "$tmp/$device/tls"
     cp "$tmp/tls/ca.pem" "$tmp/tls/device-$device.pem" "$tmp/tls/device-$device.key" "$tmp/$device/tls/"
     make -C "examples/$device" build GO="$go_bin" BIN_DIR="$tmp/bin"
@@ -115,6 +117,7 @@ sed -e 's|@RUN_DIR@|/tmp|g' -e 's|127.0.0.1:17465|0.0.0.0:17465|' \
     examples/c/receiver.toml.in >"$tmp/b/project/project.toml"
 sed -e "/^\[network\.tailcat\]$/a derp_map_url = \"https://$fleet_host:8443/c.json\"\nderp_map_refresh_seconds = 1\nderp_region_id = 900" \
     examples/c/project.toml >"$tmp/c/project/project.toml"
+sed "s|127.0.0.1:17464|$b:17466|" examples/d/project.toml >"$tmp/d/project/project.toml"
 
 docker network create --internal "$direct" >/dev/null
 docker network create --internal "$fallback_b" >/dev/null
@@ -246,13 +249,15 @@ retry 10 relay_stats "$relay2" >/dev/null
 create_device "$a" a "$direct" connectd-lite
 create_device "$b" b "$direct" connectd-full
 create_device "$c" c "$fallback_c" connectd-full
+create_device "$d" d "$direct" connectd-full
 docker network connect "$fallback_b" "$b"
-docker start "$a" "$b" "$c" >/dev/null
+docker start "$a" "$b" "$c" "$d" >/dev/null
 broker_starts=$(docker inspect -f '{{.State.StartedAt}}' "$b" "$c")
 peer_files=$(sha256sum "$tmp/b/project/secrets/server.private.json" "$tmp/c/project/secrets/"*)
 retry 10 docker exec "$a" test -S /tmp/amarconnect-a.sock
 retry 10 docker exec "$b" test -S /tmp/b.sock
 retry 10 docker exec "$c" test -S /tmp/amarconnect-c.sock
+retry 10 docker exec "$d" test -S /tmp/amarconnect-d.sock
 
 docker exec -d "$a" /demo/bin/hellod serve
 docker exec -d "$b" /demo/bin/wifid serve
@@ -269,6 +274,8 @@ retry 10 relay_stats "$relay1" >/dev/null
 
 before=$(retry 10 docker exec "$a" /demo/bin/hellod status)
 expect_status 'A over TCP/TLS' "$before"
+quic_status=$(docker exec "$d" /demo/bin/quicmonitord status)
+expect_status 'D over QUIC' "$quic_status"
 docker exec --env AMARCONNECT_SMOKE_MODE=reject --env AMARCONNECT_SMOKE_DERP_HOST="$relay2_host" \
     "$c" /demo/bin/smoke-fixture
 set -- $(relay_stats "$relay2")
@@ -401,4 +408,4 @@ echo 'Both brokers stayed running with the same Tailcat identities and address.'
 docker stop -t 8 "$b" "$c" >/dev/null
 [ "$(docker inspect -f '{{.State.ExitCode}}' "$b")" = 0 ]
 [ "$(docker inspect -f '{{.State.ExitCode}}' "$c")" = 0 ]
-echo "All three example devices passed the smoke test."
+echo "All four example devices passed the smoke test."

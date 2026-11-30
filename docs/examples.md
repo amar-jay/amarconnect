@@ -5,7 +5,7 @@ example daemons and brokers, exercise local request/reply and pub/sub, and
 read Wi-Fi and motion data from a peer. [Example C](../examples/c/README.md)
 adds a monitoring daemon that reads B through embedded Tailcat alongside A.
 The [Docker smoke test](../examples/README.md#run-the-smoke-test-in-docker)
-runs all three devices together.
+runs all four devices together, including D over QUIC.
 
 ## Start a project
 

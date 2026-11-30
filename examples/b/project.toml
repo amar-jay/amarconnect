@@ -6,11 +6,17 @@ wifi = "/tmp/amarconnect-b-wifid.sock"
 [network]
 read_calls = ["wifi/status"]
 listen = "127.0.0.1:17443"
+quic_listen = "127.0.0.1:17464"
 certificate = "../tls/device-b.pem"
 private_key = "../tls/device-b.key"
 ca = "../tls/ca.pem"
 
 [network.peers.device-a]
 identity = "device-a.amarconnect.test"
+allow_calls = ["wifi/status"]
+allow_topics = ["motion.acceleration"]
+
+[network.peers.device-d]
+identity = "device-d.amarconnect.test"
 allow_calls = ["wifi/status"]
 allow_topics = ["motion.acceleration"]
