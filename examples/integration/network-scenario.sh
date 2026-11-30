@@ -63,7 +63,11 @@ for device in b c d; do
     cp "$tmp/tls/ca.pem" "$tmp/tls/device-$device.pem" "$tmp/tls/device-$device.key" "$tmp/$device/tls/"
     make -C "examples/$device" build GO="$go_bin" BIN_DIR="$tmp/bin"
 done
-make connectd-full relayd GO="$go_bin" BIN_DIR="$tmp/bin"
+if [ "$scenario" = derp ]; then
+    make connectd-full relayd GO="$go_bin" BIN_DIR="$tmp/bin"
+else
+    make connectd-full GO="$go_bin" BIN_DIR="$tmp/bin"
+fi
 "$go_bin" -C internal/transport/tailcat build -o "$tmp/bin/smoke-fixture" "$PWD/examples/smoke-fixture.go"
 
 mkdir "$tmp/b/project/secrets" "$tmp/c/project/secrets"
