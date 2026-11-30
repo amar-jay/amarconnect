@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -15,8 +16,10 @@ import (
 	"sync"
 	"time"
 
+	"github.com/amar-jay/amarconnect/api/frame"
 	"github.com/amar-jay/amarconnect/internal/transport"
 	"github.com/tailscale/tailcat"
+	"tailscale.com/tailcfg"
 	"tailscale.com/types/key"
 )
 
@@ -39,6 +42,16 @@ type tailcatTransport struct {
 func New(settings transport.TailcatConfig, dir string, credentials *transport.PeerTLS, identify func([]string) (string, error)) (transport.TailcatTransport, error) {
 	if (settings.ServerKeyFile == "") != (settings.ListenPort == 0) {
 		return nil, errors.New("Tailcat requires server_key_file and listen_port together")
+	}
+	if settings.DERPMapURL != "" {
+		u, err := url.Parse(settings.DERPMapURL)
+		if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.Fragment != "" {
+			return nil, errors.New("Tailcat derp_map_url must be an HTTPS URL without user information or a fragment")
+		}
+	}
+	regionID := tailcfg.DERPRegionID(settings.DERPRegionID)
+	if regionID != 0 && (settings.DERPMapURL == "" || !regionID.IsValid()) {
+		return nil, errors.New("Tailcat derp_region_id must be a valid positive ID and requires derp_map_url")
 	}
 	var clientKey key.NodePrivate
 	if settings.ClientKeyFile != "" {
@@ -69,11 +82,18 @@ func New(settings transport.TailcatConfig, dir string, credentials *transport.Pe
 			return nil, fmt.Errorf("peer %q: Tailcat address file: %w", name, err)
 		}
 		address := tailcat.Addr(strings.TrimSpace(string(data)))
-		if _, err := tailcat.ParseAddr(address); err != nil {
+		info, err := tailcat.ParseAddr(address)
+		if err != nil {
 			return nil, fmt.Errorf("peer %q: invalid Tailcat address file", name)
 		}
+		if settings.DERPMapURL != "" {
+			if err := useManagedRegion(&info, regionID); err != nil {
+				return nil, fmt.Errorf("peer %q: %w", name, err)
+			}
+			address = info.Addr()
+		}
 		backend.peers[name] = tailcatPeer{
-			client: &tailcat.Client{Server: address, Key: clientKey, Logf: discardTailcatLog},
+			client: &tailcat.Client{Server: address, Key: clientKey, DERPMapURL: settings.DERPMapURL, Logf: discardTailcatLog},
 			port:   peer.Port,
 		}
 	}
@@ -97,15 +117,33 @@ func New(settings transport.TailcatConfig, dir string, credentials *transport.Pe
 		(len(info.Region) == 1 && (info.Region[0] == nil || len(info.Region[0].Nodes) == 0)) {
 		return nil, errors.New("Tailcat server identity requires a pre-shared key and a fixed DERP region")
 	}
+	if settings.DERPMapURL != "" {
+		if err := useManagedRegion(&info, regionID); err != nil {
+			return nil, fmt.Errorf("Tailcat server identity: %w", err)
+		}
+	}
 	backend.server = &tailcat.Server{
 		Key: identity.Private, PresharedKey: info.PresharedKey, Hybrid: info.Hybrid,
-		RegionID: info.RegionID, Logf: discardTailcatLog,
+		RegionID: info.RegionID, DERPMapURL: settings.DERPMapURL, Logf: discardTailcatLog,
 		AllowClient: func(public key.NodePublic) bool { return allowed[public] },
 	}
 	if len(info.Region) == 1 {
 		backend.server.Region = info.Region[0]
 	}
 	return backend, nil
+}
+
+// A managed map changes the relay endpoints without changing saved identities.
+func useManagedRegion(info *tailcat.ConnInfo, fallback tailcfg.DERPRegionID) error {
+	if info.RegionID == 0 {
+		// An embedded address omits its original region ID from the wire encoding.
+		info.RegionID = fallback
+	}
+	if !info.RegionID.IsValid() {
+		return errors.New("Tailcat derp_map_url requires a fixed region ID in the identity or derp_region_id in the configuration")
+	}
+	info.Region = nil
+	return nil
 }
 
 func discardTailcatLog(string, ...any) {}
@@ -147,9 +185,6 @@ func (t *tailcatTransport) listen(ctx context.Context) (net.Listener, error) {
 	if t.closed {
 		return nil, net.ErrClosed
 	}
-	if t.server == nil {
-		return nil, nil
-	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	listener, err := t.server.Listen(ctx, "tcp", ":"+strconv.Itoa(int(t.port)))
@@ -179,12 +214,28 @@ func (t *tailcatTransport) Dial(ctx context.Context, endpoint, identity string, 
 }
 
 func (t *tailcatTransport) Serve(ctx context.Context, slots chan struct{}, handler transport.PeerHandler) error {
-	listener, err := t.listen(ctx)
-	if err != nil || listener == nil {
-		return err
+	if t.server == nil {
+		return nil
 	}
-	slog.Info("Tailcat peer listener ready")
-	return t.tls.ServeTLS(ctx, listener, slots, 5*time.Second, t.identify, transport.ServeTLSRequests(30*time.Second, handler))
+	warned := false
+	return transport.RetryUnavailable(ctx, func(_ func()) error {
+		listener, err := t.listen(ctx)
+		if err == nil {
+			slog.Info("Tailcat peer listener ready")
+			return t.tls.ServeTLS(ctx, listener, slots, 5*time.Second, t.identify, transport.ServeTLSRequests(30*time.Second, handler))
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if errors.Is(err, net.ErrClosed) {
+			return nil
+		}
+		if !warned {
+			slog.Warn("Tailcat listener is unavailable; retrying", "error", err)
+			warned = true
+		}
+		return &transport.ReplyError{Code: frame.ErrorCodeUnavailable, Message: "Tailcat listener is unavailable"}
+	})
 }
 
 func (t *tailcatTransport) Close() {

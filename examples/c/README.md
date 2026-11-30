@@ -15,8 +15,8 @@ sh examples/smoke-test.sh
 The test starts all three devices in separate containers and provisions
 temporary mTLS and Tailcat credentials. It prints `A over TCP/TLS` and
 `C watch over DERP` results with enabled Wi-Fi and a motion sample. B and C
-use separate Docker networks and each opens an outbound connection to the
-`relayd` container.
+use separate Docker networks and start on different `relayd` containers
+in the same DERP region.
 
 The [C config](project.toml) points TCP and QUIC at unused loopback ports
 inside C's container to exercise both fallback steps. The

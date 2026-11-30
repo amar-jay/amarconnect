@@ -73,15 +73,15 @@ sh examples/smoke-test.sh
 
 The script builds and runs A, B, and C in separate containers. A reads B's
 Wi-Fi and motion data over TCP/TLS, and C reads the same data over embedded
-Tailcat through `relayd`. B and C reach the relay on separate networks, which
-forces their traffic through DERP.
+Tailcat through `relayd`. B and C are on separate networks and start on
+different relays, which forces their traffic through the DERP mesh.
 
 The script disconnects B from A's network, checks that A's local greeting
 and pub/sub still work, and verifies that C can still read B over Tailcat.
 It reconnects B and checks that A can read fresh status again. It also checks
-relay admission, reports cold and warm read times, and verifies that C
-recovers after restarting the relay. Containers, networks, and temporary
-credentials are removed on exit.
+relay admission, reports cold and warm read times, and verifies failover and
+recovery without restarting either broker or changing the saved peer files.
+Containers, networks, and temporary credentials are removed on exit.
 
 Set `GO` to select a Go executable or `DEMO_IMAGE` to override the default
 `debian:bookworm-slim` image.

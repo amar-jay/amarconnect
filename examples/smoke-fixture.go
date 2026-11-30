@@ -47,7 +47,10 @@ func provision(dir, host string) error {
 		return errors.New("demo credential directory and relay hostname are required")
 	}
 	server := tailcat.NewPrivateKey()
-	server.Public.Region = []*tailcfg.DERPRegion{{
+	server.Public.RegionID = 900
+	address := server.Public
+	address.RegionID = 0
+	address.Region = []*tailcfg.DERPRegion{{
 		RegionID:   900,
 		RegionCode: "amarconnect",
 		Nodes: []*tailcfg.DERPNode{{
@@ -67,7 +70,7 @@ func provision(dir, host string) error {
 	if err := writeKey(filepath.Join(clientDir, "client.private.json"), client); err != nil {
 		return err
 	}
-	if err := os.WriteFile(filepath.Join(clientDir, "device-b.tailcat"), []byte(server.Public.Addr()), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(clientDir, "device-b.tailcat"), []byte(address.Addr()), 0o600); err != nil {
 		return err
 	}
 	fmt.Println(server.Private.Public())
@@ -116,12 +119,13 @@ func stats() error {
 		DERP struct {
 			LocalClients int    `json:"gauge_clients_local"`
 			BytesSent    uint64 `json:"bytes_sent"`
+			MeshPackets  uint64 `json:"packets_forwarded_out"`
 		} `json:"derp"`
 		Rejected uint64 `json:"rejected_admissions"`
 	}
 	if err := json.NewDecoder(response.Body).Decode(&metrics); err != nil {
 		return err
 	}
-	fmt.Println(metrics.DERP.LocalClients, metrics.DERP.BytesSent, metrics.Rejected)
+	fmt.Println(metrics.DERP.LocalClients, metrics.DERP.BytesSent, metrics.Rejected, metrics.DERP.MeshPackets)
 	return nil
 }

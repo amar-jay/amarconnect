@@ -8,6 +8,8 @@ import (
 type TailcatConfig struct {
 	ServerKeyFile string `toml:"server_key_file"`
 	ClientKeyFile string `toml:"client_key_file"`
+	DERPMapURL    string `toml:"derp_map_url"`
+	DERPRegionID  int64  `toml:"derp_region_id"`
 	ListenPort    uint16 `toml:"listen_port"`
 }
 

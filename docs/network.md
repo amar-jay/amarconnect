@@ -80,6 +80,7 @@ UDP forwarding. A failed UDP listener leaves Unix and TCP serving available.
 The full broker embeds Tailcat. DERP introduces the peers, then Tailcat
 attempts direct UDP hole punching and can relay traffic when that fails.
 To run your own DERP server, follow the [relayd setup](relayd.md).
+For backup relays and a stable region, see [managed DERP maps](relayd.md#use-a-managed-derp-map).
 Use the [Tailcat CLI](https://github.com/tailscale/tailcat#saved-keys) once to
 provision identities:
 

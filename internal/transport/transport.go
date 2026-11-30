@@ -27,6 +27,8 @@ type TailcatTransport interface {
 // TailcatConfig holds the local identity files and tunnel routes.
 type TailcatConfig struct {
 	ServerKeyFile, ClientKeyFile string
+	DERPMapURL                   string
+	DERPRegionID                 int64
 	ListenPort                   uint16
 	Routes                       map[string]TailcatRoute
 }

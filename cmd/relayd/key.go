@@ -29,19 +29,7 @@ func createNodeKey(path string) (key.NodePublic, error) {
 
 func readNodeKey(path string) (key.NodePrivate, error) {
 	var node key.NodePrivate
-	f, err := os.Open(path)
-	if err != nil {
-		return node, err
-	}
-	defer f.Close()
-	info, err := f.Stat()
-	if err != nil {
-		return node, err
-	}
-	if !info.Mode().IsRegular() || info.Mode().Perm()&0o077 != 0 || info.Size() > 1024 {
-		return node, fmt.Errorf("expected a private DERP key file (0600 or stricter)")
-	}
-	data, err := io.ReadAll(io.LimitReader(f, 1024))
+	data, err := readPrivateKeyFile(path)
 	if err != nil {
 		return node, err
 	}
@@ -49,4 +37,20 @@ func readNodeKey(path string) (key.NodePrivate, error) {
 		return node, fmt.Errorf("invalid private DERP key")
 	}
 	return node, nil
+}
+
+func readPrivateKeyFile(path string) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() || info.Mode().Perm()&0o077 != 0 || info.Size() > 1024 {
+		return nil, fmt.Errorf("expected a private key file (0600 or stricter)")
+	}
+	return io.ReadAll(io.LimitReader(f, 1024))
 }

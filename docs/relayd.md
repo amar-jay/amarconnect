@@ -84,6 +84,63 @@ restarts. Reprovision the address when changing its embedded hostname or port.
 The Tailcat CLI is only needed when creating the device identities. The full
 broker uses embedded Tailcat at runtime.
 
+## Add a backup relay
+
+Give each relay its own TLS credentials and DERP identity. Use the same
+`region_id` and device `allow_nodes` on every relay in the region. Create a
+shared mesh key once, distribute it to the relay hosts, and make it readable
+only by the relay service account. A relay presenting this key is trusted
+to forward packets for its connected devices.
+
+```sh
+umask 077
+openssl rand -hex 32 > mesh.key
+```
+
+In each `relay.toml`, set `mesh_key_file` alongside the other top-level
+settings and add one `[[mesh_peers]]` entry for each other relay. For example,
+the first relay lists the second:
+
+```toml
+mesh_key_file = "mesh.key"
+
+[[mesh_peers]]
+hostname = "relay2.robots.example"
+derp_port = 443
+# stun_port = 3478
+```
+
+The second relay lists the first. Each relay needs network access to the
+others' DERP ports and must trust their TLS certificates. A relay's
+`/derpmap.json` lists itself first and then its configured mesh peers. The
+mesh carries packets when two devices connect to different relays.
+
+## Use a managed DERP map
+
+Set the HTTPS map URL on both brokers. For a fleet deployment, serve the
+region map at a stable HTTPS endpoint that remains reachable during relay
+maintenance. You can publish the map produced by `relayd` there.
+
+```toml
+[network.tailcat]
+derp_map_url = "https://fleet.robots.example/derpmap.json"
+```
+
+Keep the existing Tailcat identity and address files. When moving an address
+or identity with embedded relay details to a managed map, set
+`derp_region_id = 900` under `[network.tailcat]` using the ID in the map. The
+compact Tailcat address omits the original numeric region ID. When
+provisioning new peers for a managed map, use `tailcat genkey --region=900`
+without `--embed-derp-map` so the address carries the region ID directly.
+
+The brokers load their region when the Tailcat listener or client starts.
+They can reconnect to another relay already in that region without restarting
+or changing identity files. To introduce a new endpoint, publish the updated
+region under the same ID and restart the brokers to load it. Keep both
+endpoints available during a planned move, then remove the old endpoint after
+the brokers have switched. A broker can still serve its local Unix socket
+while the Tailcat listener retries an unavailable map.
+
 ## Operate and verify
 
 Use the loopback status listener to check sessions, forwarded bytes, and
@@ -95,7 +152,9 @@ curl -fsS http://127.0.0.1:8080/metrics
 
 `derp.gauge_clients_local` counts connected node keys, `derp.bytes_sent`
 counts relayed payload bytes, and `rejected_admissions` counts denied
-connection attempts.
+connection attempts. `derp.packets_forwarded_out` counts packets sent over
+the mesh.
 `SIGTERM` shuts down HTTPS and disconnects active DERP sessions. The
 [Docker smoke test](../examples/README.md#run-the-smoke-test-in-docker)
-checks packet forwarding, admission, and reconnect behavior in isolation.
+checks forwarding across two relays, failover, and local operation during a
+relay outage.

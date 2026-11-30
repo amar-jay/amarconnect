@@ -24,6 +24,8 @@ type config struct {
 	Certificate             string               `toml:"certificate"`
 	PrivateKey              string               `toml:"private_key"`
 	NodeKeyFile             string               `toml:"node_key_file"`
+	MeshKeyFile             string               `toml:"mesh_key_file"`
+	MeshPeers               []meshPeer           `toml:"mesh_peers"`
 	AllowNodes              []string             `toml:"allow_nodes"`
 	MaxConnections          int                  `toml:"max_connections"`
 	PerClientBytesPerSecond uint64               `toml:"per_client_bytes_per_second"`
@@ -31,8 +33,15 @@ type config struct {
 
 	certificate tls.Certificate
 	nodeKey     key.NodePrivate
+	meshKey     key.DERPMesh
 	allowed     map[key.NodePublic]struct{}
 	derpMap     tailcfg.DERPMap
+}
+
+type meshPeer struct {
+	Hostname string `toml:"hostname"`
+	DERPPort uint16 `toml:"derp_port"`
+	STUNPort uint16 `toml:"stun_port"`
 }
 
 func loadConfig(path string) (config, error) {
@@ -110,13 +119,46 @@ func (cfg *config) validate(dir string) error {
 	if err != nil {
 		return fmt.Errorf("load DERP key: %w", err)
 	}
-	cfg.derpMap.Regions = map[tailcfg.DERPRegionID]*tailcfg.DERPRegion{cfg.RegionID: {
+	region := &tailcfg.DERPRegion{
 		RegionID: cfg.RegionID, RegionCode: "amarconnect", RegionName: "Amarconnect",
 		Nodes: []*tailcfg.DERPNode{{
-			Name: "amarconnect", RegionID: cfg.RegionID, HostName: cfg.Hostname,
+			Name: cfg.Hostname, RegionID: cfg.RegionID, HostName: cfg.Hostname,
 			DERPPort: derpPort, STUNPort: stunPort,
 		}},
-	}}
+	}
+	if (cfg.MeshKeyFile == "") != (len(cfg.MeshPeers) == 0) {
+		return fmt.Errorf("mesh_key_file and mesh_peers must be configured together")
+	}
+	if len(cfg.MeshPeers) != 0 {
+		data, err := readPrivateKeyFile(relativeTo(dir, cfg.MeshKeyFile))
+		if err != nil {
+			return fmt.Errorf("load DERP mesh key: %w", err)
+		}
+		cfg.meshKey, err = key.ParseDERPMesh(string(data))
+		if err != nil || cfg.meshKey.IsZero() {
+			return fmt.Errorf("mesh_key_file must contain a nonzero 64-digit hexadecimal key")
+		}
+	}
+	seen := map[string]bool{cfg.Hostname: true}
+	for i := range cfg.MeshPeers {
+		peer := &cfg.MeshPeers[i]
+		if !transport.ValidPeerIdentity(peer.Hostname) || seen[peer.Hostname] {
+			return fmt.Errorf("mesh peer %d must use a unique lowercase DNS hostname different from this relay", i+1)
+		}
+		seen[peer.Hostname] = true
+		if peer.DERPPort == 0 {
+			peer.DERPPort = 443
+		}
+		stunPort := int(peer.STUNPort)
+		if stunPort == 0 {
+			stunPort = -1
+		}
+		region.Nodes = append(region.Nodes, &tailcfg.DERPNode{
+			Name: peer.Hostname, RegionID: cfg.RegionID, HostName: peer.Hostname,
+			DERPPort: int(peer.DERPPort), STUNPort: stunPort,
+		})
+	}
+	cfg.derpMap.Regions = map[tailcfg.DERPRegionID]*tailcfg.DERPRegion{cfg.RegionID: region}
 	return nil
 }
 

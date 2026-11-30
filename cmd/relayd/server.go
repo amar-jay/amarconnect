@@ -46,6 +46,16 @@ func serve(ctx context.Context, cfg config) error {
 	relay := derpserver.New(cfg.nodeKey, func(format string, args ...any) {
 		slog.Debug("DERP", "detail", fmt.Sprintf(format, args...))
 	})
+	defer relay.Close()
+	if !cfg.meshKey.IsZero() {
+		if err := relay.SetMeshKey(cfg.meshKey.String()); err != nil {
+			return fmt.Errorf("configure DERP mesh: %w", err)
+		}
+	}
+	mesh, err := newMeshClients(relay, cfg.MeshPeers)
+	if err != nil {
+		return err
+	}
 	relay.SetVerifyClientURL("http://" + status.Addr().String() + "/admit")
 	relay.SetVerifyClientURLFailOpen(false)
 	rate := relay.UpdateRateLimits(derpserver.RateConfig{
@@ -123,9 +133,18 @@ func serve(ctx context.Context, cfg config) error {
 	if stun != nil {
 		group.Go(func() error { return serveError(ctx, "STUN", stun.Serve()) })
 	}
+	for _, client := range mesh {
+		group.Go(func() error {
+			watchMeshPeer(ctx, relay, client)
+			return nil
+		})
+	}
 	group.Go(func() error {
 		<-ctx.Done()
 		https.Close()
+		for _, client := range mesh {
+			client.Close()
+		}
 		// The DERP server owns upgraded connections after HTTP hands them off.
 		err := relay.Close()
 		statusHTTP.Close()

@@ -15,20 +15,22 @@ fallback_c="$prefix-fallback-c"
 a="$prefix-a"
 b="$prefix-b"
 c="$prefix-c"
-relay="$prefix-relay"
-relay_host=smoke-relay.amarconnect.test
+relay1="$prefix-relay1"
+relay2="$prefix-relay2"
+relay1_host=relay1.amarconnect.test
+relay2_host=relay2.amarconnect.test
 
 cleanup() {
     result=$1
     if [ "$result" -ne 0 ]; then
-        for container in "$a" "$b" "$c" "$relay"; do
+        for container in "$a" "$b" "$c" "$relay1" "$relay2"; do
             if docker inspect "$container" >/dev/null 2>&1; then
                 docker logs "$container" >&2 || true
             fi
         done
         docker exec "$c" cat /tmp/monitord.log >&2 2>/dev/null || true
     fi
-    docker rm -f "$a" "$b" "$c" "$relay" >/dev/null 2>&1 || true
+    docker rm -f "$a" "$b" "$c" "$relay1" "$relay2" >/dev/null 2>&1 || true
     docker network rm "$direct" "$fallback_b" "$fallback_c" >/dev/null 2>&1 || true
     rm -rf -- "$tmp"
 }
@@ -36,11 +38,10 @@ trap 'cleanup "$?"' EXIT
 trap 'exit 1' HUP INT TERM
 
 export CGO_ENABLED=0 GOWORK=off
-mkdir -p "$tmp/bin" "$tmp/relay/tls"
+mkdir -p "$tmp/bin"
 "$go_bin" build -o "$tmp/bin/connectc" ./cmd/connectc
 "$tmp/bin/connectc" certs --out "$tmp/tls" \
-    device-a.amarconnect.test device-b.amarconnect.test device-c.amarconnect.test "$relay_host"
-cp "$tmp/tls/smoke-relay.pem" "$tmp/tls/smoke-relay.key" "$tmp/relay/tls/"
+    device-a.amarconnect.test device-b.amarconnect.test device-c.amarconnect.test "$relay1_host" "$relay2_host"
 for device in a b c; do
     mkdir -p "$tmp/$device/project" "$tmp/$device/tls"
     cp "$tmp/tls/ca.pem" "$tmp/tls/device-$device.pem" "$tmp/tls/device-$device.key" "$tmp/$device/tls/"
@@ -51,38 +52,65 @@ make connectd-lite connectd-full relayd GO="$go_bin" BIN_DIR="$tmp/bin"
 
 mkdir "$tmp/b/project/secrets" "$tmp/c/project/secrets"
 AMARCONNECT_SMOKE_MODE=provision AMARCONNECT_SMOKE_DIR="$tmp" \
-    AMARCONNECT_SMOKE_DERP_HOST="$relay_host" "$tmp/bin/smoke-fixture" >"$tmp/node-keys"
+    AMARCONNECT_SMOKE_DERP_HOST="$relay1_host" "$tmp/bin/smoke-fixture" >"$tmp/node-keys"
 {
     IFS= read -r server_node_key
     IFS= read -r client_node_key
 } <"$tmp/node-keys"
-"$tmp/bin/relayd" init-key "$tmp/relay/derp.key" >/dev/null
-cat >"$tmp/relay/relay.toml" <<EOF
+openssl rand -hex 32 >"$tmp/mesh.key"
+
+prepare_relay() {
+    name=$1
+    peer=$2
+    mkdir -p "$tmp/$name/tls"
+    cp "$tmp/tls/$name.pem" "$tmp/tls/$name.key" "$tmp/tls/ca.pem" "$tmp/$name/tls/"
+    cp "$tmp/mesh.key" "$tmp/$name/mesh.key"
+    "$tmp/bin/relayd" init-key "$tmp/$name/derp.key" >/dev/null
+    cat >"$tmp/$name/relay.toml" <<EOF
 listen = ":8443"
 status_listen = "127.0.0.1:8080"
-hostname = "$relay_host"
-certificate = "tls/smoke-relay.pem"
-private_key = "tls/smoke-relay.key"
+hostname = "$name.amarconnect.test"
+certificate = "tls/$name.pem"
+private_key = "tls/$name.key"
 node_key_file = "derp.key"
 allow_nodes = ["$server_node_key", "$client_node_key"]
+mesh_key_file = "mesh.key"
+
+[[mesh_peers]]
+hostname = "$peer.amarconnect.test"
+derp_port = 8443
 EOF
-"$tmp/bin/relayd" --check-config --config "$tmp/relay/relay.toml"
+    "$tmp/bin/relayd" --check-config --config "$tmp/$name/relay.toml"
+}
+prepare_relay relay1 relay2
+prepare_relay relay2 relay1
 
 sed "s|127.0.0.1:17443|$b:17465|" examples/a/project.toml >"$tmp/a/project/project.toml"
 sed -e 's|@RUN_DIR@|/tmp|g' -e 's|127.0.0.1:17465|0.0.0.0:17465|' \
     -e "s|@CLIENT_NODE_KEY@|$client_node_key|" \
+    -e "/^\[network\.tailcat\]$/a derp_map_url = \"https://$relay1_host:8443/derpmap.json\"" \
     examples/c/receiver.toml.in >"$tmp/b/project/project.toml"
-cp examples/c/project.toml "$tmp/c/project/project.toml"
+sed -e "/^\[network\.tailcat\]$/a derp_map_url = \"https://$relay2_host:8443/derpmap.json\"\nderp_region_id = 900" \
+    examples/c/project.toml >"$tmp/c/project/project.toml"
 
 docker network create --internal "$direct" >/dev/null
 docker network create --internal "$fallback_b" >/dev/null
 docker network create --internal "$fallback_c" >/dev/null
-docker create --name "$relay" --network "$fallback_b" --network-alias "$relay_host" \
-    --mount "type=bind,src=$tmp/bin,dst=/demo/bin,readonly" \
-    --mount "type=bind,src=$tmp/relay,dst=/demo/relay,readonly" \
-    --entrypoint /demo/bin/relayd "$image" --config /demo/relay/relay.toml >/dev/null
-docker network connect --alias "$relay_host" "$fallback_c" "$relay"
-docker start "$relay" >/dev/null
+
+create_relay() {
+    container=$1
+    name=$2
+    host="$name.amarconnect.test"
+    docker create --name "$container" --network "$fallback_b" --network-alias "$host" \
+        --mount "type=bind,src=$tmp/bin,dst=/demo/bin,readonly" \
+        --mount "type=bind,src=$tmp/$name,dst=/demo/relay,readonly" \
+        --env SSL_CERT_FILE=/demo/relay/tls/ca.pem \
+        --entrypoint /demo/bin/relayd "$image" --config /demo/relay/relay.toml >/dev/null
+    docker network connect --alias "$host" "$fallback_c" "$container"
+}
+create_relay "$relay1" relay1
+create_relay "$relay2" relay2
+docker start "$relay2" >/dev/null
 
 create_device() {
     container=$1
@@ -110,12 +138,21 @@ retry() {
 }
 
 relay_stats() {
-    docker exec --env AMARCONNECT_SMOKE_MODE=stats "$relay" /demo/bin/smoke-fixture
+    docker exec --env AMARCONNECT_SMOKE_MODE=stats "$1" /demo/bin/smoke-fixture
 }
 
-relay_forwarded() {
-    set -- $(relay_stats)
-    [ "$#" -eq 3 ] && [ "$1" -ge 2 ] && [ "$2" -gt 0 ]
+mesh_forwarded() {
+    set -- $(relay_stats "$1")
+    [ "$#" -eq 4 ] && [ "$4" -gt 0 ]
+}
+
+both_nodes_connected() {
+    set -- $(relay_stats "$1")
+    [ "$#" -eq 4 ] && [ "$1" -ge 2 ] && [ "$2" -gt 0 ]
+}
+
+waiting_for_map() {
+    docker logs "$b" 2>&1 | grep -q 'Tailcat listener is unavailable; retrying'
 }
 
 expect_status() {
@@ -138,12 +175,14 @@ timed_status() {
     expect_status "$label (${elapsed} ms)" "$result"
 }
 
-retry 10 relay_stats >/dev/null
+retry 10 relay_stats "$relay2" >/dev/null
 create_device "$a" a "$direct" connectd-lite
 create_device "$b" b "$direct" connectd-full
 create_device "$c" c "$fallback_c" connectd-full
 docker network connect "$fallback_b" "$b"
 docker start "$a" "$b" "$c" >/dev/null
+broker_starts=$(docker inspect -f '{{.State.StartedAt}}' "$b" "$c")
+peer_files=$(sha256sum "$tmp/b/project/secrets/server.private.json" "$tmp/c/project/secrets/"*)
 retry 10 docker exec "$a" test -S /tmp/amarconnect-a.sock
 retry 10 docker exec "$b" test -S /tmp/b.sock
 retry 10 docker exec "$c" test -S /tmp/amarconnect-c.sock
@@ -155,12 +194,17 @@ retry 10 docker exec "$a" test -S /tmp/amarconnect-a-hellod.sock
 retry 10 docker exec "$b" test -S /tmp/wifid.sock
 wifi=$(docker exec "$b" /demo/bin/wifid enable)
 [ "$wifi" = enabled ]
+retry 10 waiting_for_map
+[ "$(docker exec "$b" /demo/bin/wifid status)" = enabled ]
+echo 'B served local calls while waiting for the managed map.'
+docker start "$relay1" >/dev/null
+retry 10 relay_stats "$relay1" >/dev/null
 
 before=$(retry 10 docker exec "$a" /demo/bin/hellod status)
 expect_status 'A over TCP/TLS' "$before"
-docker exec --env AMARCONNECT_SMOKE_MODE=reject --env AMARCONNECT_SMOKE_DERP_HOST="$relay_host" \
+docker exec --env AMARCONNECT_SMOKE_MODE=reject --env AMARCONNECT_SMOKE_DERP_HOST="$relay2_host" \
     "$c" /demo/bin/smoke-fixture
-set -- $(relay_stats)
+set -- $(relay_stats "$relay2")
 [ "$3" -gt 0 ]
 echo 'relayd rejected an unlisted node.'
 if ! timed_status 'C cold request over DERP'; then
@@ -168,7 +212,9 @@ if ! timed_status 'C cold request over DERP'; then
     retry 10 timed_status 'C retry over DERP'
 fi
 timed_status 'C warm request over DERP'
-retry 5 relay_forwarded
+retry 5 mesh_forwarded "$relay1"
+retry 5 mesh_forwarded "$relay2"
+echo 'Both relays forwarded mesh packets while the peers used different relays.'
 docker exec -d "$c" sh -c 'exec /demo/bin/monitord watch >/tmp/monitord.log 2>&1'
 sample=$(retry 30 docker exec "$c" grep -m 1 '^{"wifi_enabled":true,.*"acceleration_z":' /tmp/monitord.log)
 expect_status 'C watch over DERP' "$sample"
@@ -194,8 +240,13 @@ after=$(retry 10 docker exec "$a" /demo/bin/hellod status)
 expect_status 'A after reconnect' "$after"
 [ "$before" != "$after" ]
 
-docker stop -t 5 "$relay" >/dev/null
-[ "$(docker inspect -f '{{.State.ExitCode}}' "$relay")" = 0 ]
+docker stop -t 5 "$relay1" >/dev/null
+[ "$(docker inspect -f '{{.State.ExitCode}}' "$relay1")" = 0 ]
+retry 20 timed_status 'C after relay 1 loss, through relay 2'
+retry 5 both_nodes_connected "$relay2"
+
+docker stop -t 5 "$relay2" >/dev/null
+[ "$(docker inspect -f '{{.State.ExitCode}}' "$relay2")" = 0 ]
 if docker exec "$c" /demo/bin/monitord status >"$tmp/relay-outage.log" 2>&1; then
     echo 'C unexpectedly reached its peer while the relay was down.' >&2
     exit 1
@@ -203,8 +254,11 @@ fi
 [ "$(docker exec "$b" /demo/bin/wifid status)" = enabled ]
 over_tcp=$(docker exec "$a" /demo/bin/hellod status)
 expect_status 'A over TCP/TLS during the relay outage' "$over_tcp"
-docker start "$relay" >/dev/null
-retry 10 relay_stats >/dev/null
-retry 20 timed_status 'C after relay restart'
-retry 5 relay_forwarded
+docker start "$relay1" >/dev/null
+retry 10 relay_stats "$relay1" >/dev/null
+retry 20 timed_status 'C after relay 1 returns'
+retry 5 both_nodes_connected "$relay1"
+[ "$(docker inspect -f '{{.State.StartedAt}}' "$b" "$c")" = "$broker_starts" ]
+[ "$(sha256sum "$tmp/b/project/secrets/server.private.json" "$tmp/c/project/secrets/"*)" = "$peer_files" ]
+echo 'Both brokers stayed running with the same Tailcat identities and address.'
 echo "All three example devices passed the smoke test."
