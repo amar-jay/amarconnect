@@ -17,20 +17,22 @@ b="$prefix-b"
 c="$prefix-c"
 relay1="$prefix-relay1"
 relay2="$prefix-relay2"
+fleet="$prefix-fleet"
 relay1_host=relay1.amarconnect.test
 relay2_host=relay2.amarconnect.test
+fleet_host=fleet.amarconnect.test
 
 cleanup() {
     result=$1
     if [ "$result" -ne 0 ]; then
-        for container in "$a" "$b" "$c" "$relay1" "$relay2"; do
+        for container in "$a" "$b" "$c" "$relay1" "$relay2" "$fleet"; do
             if docker inspect "$container" >/dev/null 2>&1; then
                 docker logs "$container" >&2 || true
             fi
         done
         docker exec "$c" cat /tmp/monitord.log >&2 2>/dev/null || true
     fi
-    docker rm -f "$a" "$b" "$c" "$relay1" "$relay2" >/dev/null 2>&1 || true
+    docker rm -f "$a" "$b" "$c" "$relay1" "$relay2" "$fleet" >/dev/null 2>&1 || true
     docker network rm "$direct" "$fallback_b" "$fallback_c" >/dev/null 2>&1 || true
     rm -rf -- "$tmp"
 }
@@ -38,10 +40,11 @@ trap 'cleanup "$?"' EXIT
 trap 'exit 1' HUP INT TERM
 
 export CGO_ENABLED=0 GOWORK=off
-mkdir -p "$tmp/bin"
+mkdir -p "$tmp/bin" "$tmp/maps"
 "$go_bin" build -o "$tmp/bin/connectc" ./cmd/connectc
 "$tmp/bin/connectc" certs --out "$tmp/tls" \
-    device-a.amarconnect.test device-b.amarconnect.test device-c.amarconnect.test "$relay1_host" "$relay2_host"
+    device-a.amarconnect.test device-b.amarconnect.test device-c.amarconnect.test "$relay1_host" "$relay2_host" "$fleet_host"
+cp "$tmp/tls/fleet.pem" "$tmp/tls/fleet.key" "$tmp/maps/"
 for device in a b c; do
     mkdir -p "$tmp/$device/project" "$tmp/$device/tls"
     cp "$tmp/tls/ca.pem" "$tmp/tls/device-$device.pem" "$tmp/tls/device-$device.key" "$tmp/$device/tls/"
@@ -85,12 +88,30 @@ EOF
 prepare_relay relay1 relay2
 prepare_relay relay2 relay1
 
+publish_map() {
+    map_device=$1
+    shift
+    {
+        printf '{"Regions":{"900":{"RegionID":900,"RegionCode":"amarconnect","Nodes":['
+        delimiter=
+        for hostname in "$@"; do
+            printf '%s{"Name":"%s","RegionID":900,"HostName":"%s","DERPPort":8443,"STUNPort":-1}' \
+                "$delimiter" "$hostname" "$hostname"
+            delimiter=,
+        done
+        printf ']}}}\n'
+    } >"$tmp/maps/$map_device.next"
+    mv "$tmp/maps/$map_device.next" "$tmp/maps/$map_device.json"
+}
+publish_map b "$relay1_host" "$relay2_host"
+publish_map c "$relay2_host" "$relay1_host"
+
 sed "s|127.0.0.1:17443|$b:17465|" examples/a/project.toml >"$tmp/a/project/project.toml"
 sed -e 's|@RUN_DIR@|/tmp|g' -e 's|127.0.0.1:17465|0.0.0.0:17465|' \
     -e "s|@CLIENT_NODE_KEY@|$client_node_key|" \
-    -e "/^\[network\.tailcat\]$/a derp_map_url = \"https://$relay1_host:8443/derpmap.json\"" \
+    -e "/^\[network\.tailcat\]$/a derp_map_url = \"https://$fleet_host:8443/b.json\"\nderp_map_refresh_seconds = 1" \
     examples/c/receiver.toml.in >"$tmp/b/project/project.toml"
-sed -e "/^\[network\.tailcat\]$/a derp_map_url = \"https://$relay2_host:8443/derpmap.json\"\nderp_region_id = 900" \
+sed -e "/^\[network\.tailcat\]$/a derp_map_url = \"https://$fleet_host:8443/c.json\"\nderp_map_refresh_seconds = 1\nderp_region_id = 900" \
     examples/c/project.toml >"$tmp/c/project/project.toml"
 
 docker network create --internal "$direct" >/dev/null
@@ -111,6 +132,11 @@ create_relay() {
 create_relay "$relay1" relay1
 create_relay "$relay2" relay2
 docker start "$relay2" >/dev/null
+docker create --name "$fleet" --network "$fallback_b" --network-alias "$fleet_host" \
+    --mount "type=bind,src=$tmp/bin,dst=/demo/bin,readonly" \
+    --mount "type=bind,src=$tmp/maps,dst=/demo/maps,readonly" \
+    --env AMARCONNECT_SMOKE_MODE=map --entrypoint /demo/bin/smoke-fixture "$image" >/dev/null
+docker network connect --alias "$fleet_host" "$fallback_c" "$fleet"
 
 create_device() {
     container=$1
@@ -152,7 +178,15 @@ both_nodes_connected() {
 }
 
 waiting_for_map() {
-    docker logs "$b" 2>&1 | grep -q 'Tailcat listener is unavailable; retrying'
+    docker logs "$1" 2>&1 | grep 'Tailcat DERP map unavailable; retrying' | grep -q "have_map=$2"
+}
+
+maps_applied() {
+    docker logs "$1" 2>&1 | grep -c 'Tailcat DERP map applied' || true
+}
+
+map_applied() {
+    [ "$(maps_applied "$1")" -eq "$2" ]
 }
 
 expect_status() {
@@ -194,10 +228,10 @@ retry 10 docker exec "$a" test -S /tmp/amarconnect-a-hellod.sock
 retry 10 docker exec "$b" test -S /tmp/wifid.sock
 wifi=$(docker exec "$b" /demo/bin/wifid enable)
 [ "$wifi" = enabled ]
-retry 10 waiting_for_map
+retry 10 waiting_for_map "$b" false
 [ "$(docker exec "$b" /demo/bin/wifid status)" = enabled ]
 echo 'B served local calls while waiting for the managed map.'
-docker start "$relay1" >/dev/null
+docker start "$relay1" "$fleet" >/dev/null
 retry 10 relay_stats "$relay1" >/dev/null
 
 before=$(retry 10 docker exec "$a" /demo/bin/hellod status)
@@ -258,7 +292,39 @@ docker start "$relay1" >/dev/null
 retry 10 relay_stats "$relay1" >/dev/null
 retry 20 timed_status 'C after relay 1 returns'
 retry 5 both_nodes_connected "$relay1"
+
+next_b=$(($(maps_applied "$b") + 1))
+next_c=$(($(maps_applied "$c") + 1))
+publish_map b "$relay1_host"
+publish_map c "$relay1_host"
+retry 10 map_applied "$b" "$next_b"
+retry 10 map_applied "$c" "$next_c"
+retry 10 timed_status 'C after both brokers load relay 1 as their only endpoint'
+
+publish_map b
+publish_map c
+retry 10 waiting_for_map "$b" true
+retry 10 waiting_for_map "$c" true
+timed_status 'C with the invalid map rejected'
+map_applied "$b" "$next_b"
+map_applied "$c" "$next_c"
+
+docker start "$relay2" >/dev/null
+retry 10 relay_stats "$relay2" >/dev/null
+publish_map c "$relay2_host"
+retry 10 map_applied "$c" "$((next_c + 1))"
+retry 10 timed_status 'C on relay 2 while B is still on relay 1'
+publish_map b "$relay2_host"
+retry 10 map_applied "$b" "$((next_b + 1))"
+retry 10 timed_status 'C after both brokers load relay 2 as their only endpoint'
+docker stop -t 5 "$relay1" >/dev/null
+timed_status 'C after relay 1 is retired'
+retry 5 both_nodes_connected "$relay2"
+
 [ "$(docker inspect -f '{{.State.StartedAt}}' "$b" "$c")" = "$broker_starts" ]
 [ "$(sha256sum "$tmp/b/project/secrets/server.private.json" "$tmp/c/project/secrets/"*)" = "$peer_files" ]
 echo 'Both brokers stayed running with the same Tailcat identities and address.'
+docker stop -t 8 "$b" "$c" >/dev/null
+[ "$(docker inspect -f '{{.State.ExitCode}}' "$b")" = 0 ]
+[ "$(docker inspect -f '{{.State.ExitCode}}' "$c")" = 0 ]
 echo "All three example devices passed the smoke test."

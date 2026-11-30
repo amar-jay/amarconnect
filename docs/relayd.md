@@ -124,6 +124,7 @@ maintenance. You can publish the map produced by `relayd` there.
 ```toml
 [network.tailcat]
 derp_map_url = "https://fleet.robots.example/derpmap.json"
+derp_map_refresh_seconds = 30
 ```
 
 Keep the existing Tailcat identity and address files. When moving an address
@@ -133,13 +134,18 @@ compact Tailcat address omits the original numeric region ID. When
 provisioning new peers for a managed map, use `tailcat genkey --region=900`
 without `--embed-derp-map` so the address carries the region ID directly.
 
-The brokers load their region when the Tailcat listener or client starts.
-They can reconnect to another relay already in that region without restarting
-or changing identity files. To introduce a new endpoint, publish the updated
-region under the same ID and restart the brokers to load it. Keep both
-endpoints available during a planned move, then remove the old endpoint after
-the brokers have switched. A broker can still serve its local Unix socket
-while the Tailcat listener retries an unavailable map.
+The brokers fetch the map in the background at startup and refresh it every
+30 seconds by default. Set `derp_map_refresh_seconds` to change the interval.
+Failed fetches and invalid maps leave the last accepted map in use. If a
+broker has yet to fetch a valid map, local Unix communication and direct
+peer traffic are still available.
+
+To introduce a new endpoint, publish the updated region under the same ID.
+The brokers replace their Tailcat tunnels when a region they use changes,
+while keeping their processes and saved identities. Keep the old endpoint
+reachable until both brokers log `Tailcat DERP map applied` and a peer read
+succeeds through the new relay. In-flight Tailcat reads can fail during the
+switch. Local Unix sockets and direct TCP/TLS traffic continue independently.
 
 ## Operate and verify
 
@@ -156,5 +162,6 @@ connection attempts. `derp.packets_forwarded_out` counts packets sent over
 the mesh.
 `SIGTERM` shuts down HTTPS and disconnects active DERP sessions. The
 [Docker smoke test](../examples/README.md#run-the-smoke-test-in-docker)
-checks forwarding across two relays, failover, and local operation during a
-relay outage.
+checks forwarding across two relays, failover, and a live endpoint
+replacement. It also verifies that publishing an invalid map leaves the last
+accepted route usable.

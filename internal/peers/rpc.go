@@ -107,7 +107,8 @@ func NewPeerRPC(cfg Config, dir string, newTailcat TailcatFactory, newQUIC QUICF
 		settings := transport.TailcatConfig{
 			ServerKeyFile: cfg.Tailcat.ServerKeyFile, ClientKeyFile: cfg.Tailcat.ClientKeyFile,
 			DERPMapURL: cfg.Tailcat.DERPMapURL, DERPRegionID: cfg.Tailcat.DERPRegionID,
-			ListenPort: cfg.Tailcat.ListenPort, Routes: make(map[string]transport.TailcatRoute),
+			DERPMapRefreshSeconds: cfg.Tailcat.DERPMapRefreshSeconds,
+			ListenPort:            cfg.Tailcat.ListenPort, Routes: make(map[string]transport.TailcatRoute),
 		}
 		for name, peer := range cfg.Peers {
 			if peer.TailcatAddrFile != "" || peer.TailcatPort != 0 || peer.TailcatNodeKey != "" {

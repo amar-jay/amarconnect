@@ -60,7 +60,7 @@ func run(ctx context.Context, cfg config, configDir string, tailcatFactory peers
 			}
 		}()
 	}
-	if gateway != nil && (cfg.Network.Listen != "" || cfg.Network.QUICListen != "" || (cfg.Network.Tailcat != nil && cfg.Network.Tailcat.ListenPort != 0)) {
+	if gateway != nil {
 		go func() {
 			if err := gateway.Serve(ctx, broker.Handle); err != nil && ctx.Err() == nil {
 				slog.Error("peer listener failed", "error", err)

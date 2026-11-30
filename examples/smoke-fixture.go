@@ -5,6 +5,7 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -33,13 +34,38 @@ func main() {
 		err = reject(os.Getenv("AMARCONNECT_SMOKE_DERP_HOST"))
 	case "stats":
 		err = stats()
+	case "map":
+		err = serveMaps()
 	default:
-		err = errors.New("expected the provision, reject, or stats smoke test mode")
+		err = errors.New("expected the provision, reject, stats, or map smoke test mode")
 	}
 	if err != nil {
 		slog.Error("smoke test fixture", "error", err)
 		os.Exit(1)
 	}
+}
+
+func serveMaps() error {
+	mux := http.NewServeMux()
+	for _, name := range []string{"b", "c"} {
+		mux.HandleFunc("GET /"+name+".json", func(w http.ResponseWriter, r *http.Request) {
+			data, err := os.ReadFile("/demo/maps/" + name + ".json")
+			if err != nil {
+				http.Error(w, "map unavailable", http.StatusServiceUnavailable)
+				return
+			}
+			tag := fmt.Sprintf("\"%x\"", sha256.Sum256(data))
+			w.Header().Set("ETag", tag)
+			if r.Header.Get("If-None-Match") == tag {
+				w.WriteHeader(http.StatusNotModified)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write(data)
+		})
+	}
+	server := &http.Server{Addr: ":8443", Handler: mux, ReadHeaderTimeout: 5 * time.Second}
+	return server.ListenAndServeTLS("/demo/maps/fleet.pem", "/demo/maps/fleet.key")
 }
 
 func provision(dir, host string) error {

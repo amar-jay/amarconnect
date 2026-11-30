@@ -28,6 +28,7 @@ type TailcatTransport interface {
 type TailcatConfig struct {
 	ServerKeyFile, ClientKeyFile string
 	DERPMapURL                   string
+	DERPMapRefreshSeconds        uint32
 	DERPRegionID                 int64
 	ListenPort                   uint16
 	Routes                       map[string]TailcatRoute

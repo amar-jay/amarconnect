@@ -81,6 +81,8 @@ and pub/sub still work, and verifies that C can still read B over Tailcat.
 It reconnects B and checks that A can read fresh status again. It also checks
 relay admission, reports cold and warm read times, and verifies failover and
 recovery without restarting either broker or changing the saved peer files.
+It publishes live DERP map changes to move both brokers to a new endpoint
+and checks that the previous route survives an invalid map.
 Containers, networks, and temporary credentials are removed on exit.
 
 Set `GO` to select a Go executable or `DEMO_IMAGE` to override the default
