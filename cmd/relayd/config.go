@@ -34,7 +34,7 @@ type config struct {
 	certificate tls.Certificate
 	nodeKey     key.NodePrivate
 	meshKey     key.DERPMesh
-	allowed     map[key.NodePublic]struct{}
+	allowed     nodeSet
 	derpMap     tailcfg.DERPMap
 }
 
@@ -45,6 +45,17 @@ type meshPeer struct {
 }
 
 func loadConfig(path string) (config, error) {
+	cfg, err := decodeConfig(path)
+	if err != nil {
+		return cfg, err
+	}
+	if err := cfg.validate(filepath.Dir(path)); err != nil {
+		return cfg, fmt.Errorf("relay config %q: %w", path, err)
+	}
+	return cfg, nil
+}
+
+func decodeConfig(path string) (config, error) {
 	cfg := config{
 		Listen:                  ":443",
 		StatusListen:            "127.0.0.1:0",
@@ -60,9 +71,6 @@ func loadConfig(path string) (config, error) {
 	defer f.Close()
 	if err := toml.NewDecoder(f).DisallowUnknownFields().Decode(&cfg); err != nil {
 		return cfg, fmt.Errorf("decode relay config %q: %w", path, err)
-	}
-	if err := cfg.validate(filepath.Dir(path)); err != nil {
-		return cfg, fmt.Errorf("relay config %q: %w", path, err)
 	}
 	return cfg, nil
 }
@@ -89,16 +97,9 @@ func (cfg *config) validate(dir string) error {
 	if cfg.MaxConnections <= 0 || cfg.PerClientBytesPerSecond == 0 || cfg.PerClientBurstBytes == 0 {
 		return fmt.Errorf("connection and bandwidth limits must be positive")
 	}
-	if len(cfg.AllowNodes) == 0 {
-		return fmt.Errorf("allow_nodes must list at least one Tailcat public node key")
-	}
-	cfg.allowed = make(map[key.NodePublic]struct{}, len(cfg.AllowNodes))
-	for i, value := range cfg.AllowNodes {
-		var pub key.NodePublic
-		if err := pub.UnmarshalText([]byte(value)); err != nil || pub.IsZero() {
-			return fmt.Errorf("allow_nodes entry %d must be a Tailcat public node key", i+1)
-		}
-		cfg.allowed[pub] = struct{}{}
+	cfg.allowed, err = parseAllowedNodes(cfg.AllowNodes)
+	if err != nil {
+		return err
 	}
 	if cfg.Certificate == "" || cfg.PrivateKey == "" || cfg.NodeKeyFile == "" {
 		return fmt.Errorf("certificate, private_key, and node_key_file are required")
@@ -160,6 +161,21 @@ func (cfg *config) validate(dir string) error {
 	}
 	cfg.derpMap.Regions = map[tailcfg.DERPRegionID]*tailcfg.DERPRegion{cfg.RegionID: region}
 	return nil
+}
+
+func parseAllowedNodes(values []string) (nodeSet, error) {
+	if values == nil {
+		return nil, fmt.Errorf("allow_nodes must be set")
+	}
+	nodes := make(nodeSet, len(values))
+	for i, value := range values {
+		var pub key.NodePublic
+		if err := pub.UnmarshalText([]byte(value)); err != nil || pub.IsZero() {
+			return nil, fmt.Errorf("allow_nodes entry %d must be a Tailcat public node key", i+1)
+		}
+		nodes[pub] = struct{}{}
+	}
+	return nodes, nil
 }
 
 func parseListen(addr string, allowZero bool) (string, int, error) {

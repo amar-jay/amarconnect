@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/tailscale/tailcat"
+	"tailscale.com/derp"
 	"tailscale.com/derp/derphttp"
 	"tailscale.com/net/netmon"
 	"tailscale.com/tailcfg"
@@ -32,12 +33,14 @@ func main() {
 		err = provision(os.Getenv("AMARCONNECT_SMOKE_DIR"), os.Getenv("AMARCONNECT_SMOKE_DERP_HOST"))
 	case "reject":
 		err = reject(os.Getenv("AMARCONNECT_SMOKE_DERP_HOST"))
+	case "session":
+		err = watchSession(os.Getenv("AMARCONNECT_SMOKE_DERP_HOST"))
 	case "stats":
 		err = stats()
 	case "map":
 		err = serveMaps()
 	default:
-		err = errors.New("expected the provision, reject, stats, or map smoke test mode")
+		err = errors.New("expected the provision, reject, session, stats, or map smoke test mode")
 	}
 	if err != nil {
 		slog.Error("smoke test fixture", "error", err)
@@ -101,6 +104,24 @@ func provision(dir, host string) error {
 	}
 	fmt.Println(server.Private.Public())
 	fmt.Println(client.Private.Public())
+	for _, name := range []string{"revocation-probe.key", "authorized-probe.key"} {
+		if err := writeProbeKey(filepath.Join(clientDir, name)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func writeProbeKey(path string) error {
+	probe := key.NewNode()
+	data, err := probe.MarshalText()
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		return err
+	}
+	fmt.Println(probe.Public())
 	return nil
 }
 
@@ -113,7 +134,7 @@ func writeKey(path string, key *tailcat.PrivateKey) error {
 }
 
 func reject(host string) error {
-	c, err := derphttp.NewClient(key.NewNode(), fmt.Sprintf("https://%s:%d/derp", host, relayPort), logger.Discard, netmon.NewStatic())
+	c, err := testClient(host)
 	if err != nil {
 		return err
 	}
@@ -129,6 +150,50 @@ func reject(host string) error {
 		return errors.New("unexpected DERP message for an unlisted node")
 	}
 	return ctx.Err()
+}
+
+func watchSession(host string) error {
+	c, err := testClient(host)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	stop := context.AfterFunc(ctx, func() { c.Close() })
+	defer stop()
+	if err := c.Connect(ctx); err != nil {
+		return err
+	}
+	message, err := c.Recv()
+	if err != nil {
+		return err
+	}
+	if _, ok := message.(derp.ServerInfoMessage); !ok {
+		return fmt.Errorf("expected DERP session greeting, got %T", message)
+	}
+	stop()
+	fmt.Println("connected")
+	for {
+		if _, err := c.Recv(); err != nil {
+			fmt.Println("disconnected")
+			return nil
+		}
+	}
+}
+
+func testClient(host string) (*derphttp.Client, error) {
+	node := key.NewNode()
+	if path := os.Getenv("AMARCONNECT_SMOKE_DERP_KEY"); path != "" {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return nil, err
+		}
+		if err := node.UnmarshalText(data); err != nil {
+			return nil, err
+		}
+	}
+	return derphttp.NewClient(node, fmt.Sprintf("https://%s:%d/derp", host, relayPort), logger.Discard, netmon.NewStatic())
 }
 
 func stats() error {

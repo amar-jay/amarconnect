@@ -73,8 +73,9 @@ jq -r '.Public.ServerPublic' server.private.json
 ```
 
 Add the receiver's printed public node key alongside the dialing device's key
-in `allow_nodes`, then restart `relayd` to apply the list. Configure the devices
-with their existing [Tailcat fields in `project.toml`](network.md#optional-tailcat-fallback).
+in `allow_nodes`, then [reload the allowlist](#reload-the-allowlist).
+Configure the devices with their existing
+[Tailcat fields in `project.toml`](network.md#optional-tailcat-fallback).
 Install `server.private.json` on the receiver, and `client.private.json` and
 `device-b.tailcat` on the dialing device. The receiving broker also needs the
 dialing device's public node key in `tailcat_node_key`.
@@ -162,12 +163,32 @@ rejected connections. The counters reset when the process restarts.
 curl -fsS http://127.0.0.1:8080/metrics
 ```
 
-`derp.gauge_clients_local` counts connected node keys, `derp.bytes_sent`
-counts relayed payload bytes, and `rejected_admissions` counts denied
-connection attempts. `derp.packets_forwarded_out` counts packets sent over
-the mesh.
+`derp.gauge_clients_local` counts connected node keys, including relay mesh
+and control clients. `derp.bytes_sent` counts relayed payload bytes, and
+`rejected_admissions` counts denied connection attempts.
+`derp.packets_forwarded_out` counts packets sent over the mesh.
+`admission_reloads` counts successful allowlist reloads, and
+`revocation_requests` counts requests to disconnect a revoked node.
 `SIGTERM` shuts down HTTPS and disconnects active DERP sessions. The
 [Docker smoke test](../examples/README.md#run-the-smoke-test-in-docker)
-checks forwarding across two relays, failover, and a live endpoint
-replacement. It also verifies that publishing an invalid map leaves the last
-accepted route usable.
+checks forwarding across two relays, allowlist reload and revocation,
+failover, and a live endpoint replacement.
+
+## Reload the allowlist
+
+Update `allow_nodes` in the running relay's `relay.toml` and send it
+`SIGHUP`. Write the new file to a temporary path and rename it into place
+before sending the signal. For a systemd unit named `relayd.service`, use
+`sudo systemctl kill --signal=HUP relayd.service`.
+
+A valid reload takes effect for new connections and closes open DERP
+sessions belonging to removed node keys. Other nodes keep their sessions.
+An invalid reload logs `DERP allowlist reload rejected` and keeps the
+previous allowlist. Use an explicit `allow_nodes = []` to deny all regular
+node connections. Changes to listeners, certificates, and mesh settings
+take effect at restart.
+
+Apply the updated list to each relay in a mesh and check for
+`DERP allowlist reloaded` on each host. Relay admission governs connections
+to `relayd`. For device-wide revocation, update the receiving broker's peer
+authorization too so it applies to direct paths.

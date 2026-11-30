@@ -79,7 +79,8 @@ different relays, which forces their traffic through the DERP mesh.
 The script disconnects B from A's network, checks that A's local greeting
 and pub/sub still work, and verifies that C can still read B over Tailcat.
 It reconnects B and checks that A can read fresh status again. It also checks
-relay admission, reports cold and warm read times, and verifies failover and
+relay admission, revokes active sessions on both relays while authorized
+sessions stay open, reports cold and warm read times, and verifies failover and
 recovery without restarting either broker or changing the saved peer files.
 It publishes live DERP map changes to move both brokers to a new endpoint
 and checks that the previous route survives an invalid map. During the

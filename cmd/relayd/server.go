@@ -2,14 +2,19 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/tls"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
+	"os"
+	"os/signal"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/amar-jay/amarconnect/internal/transport"
@@ -19,10 +24,13 @@ import (
 	"tailscale.com/tailcfg"
 )
 
-func serve(ctx context.Context, cfg config) error {
+func serve(ctx context.Context, cfg config, configPath string) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	group, ctx := errgroup.WithContext(ctx)
+	reloads := make(chan os.Signal, 1)
+	signal.Notify(reloads, syscall.SIGHUP)
+	defer signal.Stop(reloads)
 
 	public, err := net.Listen("tcp", cfg.Listen)
 	if err != nil {
@@ -47,10 +55,14 @@ func serve(ctx context.Context, cfg config) error {
 		slog.Debug("DERP", "detail", fmt.Sprintf(format, args...))
 	})
 	defer relay.Close()
-	if !cfg.meshKey.IsZero() {
-		if err := relay.SetMeshKey(cfg.meshKey.String()); err != nil {
-			return fmt.Errorf("configure DERP mesh: %w", err)
-		}
+	meshKey := cfg.meshKey.String()
+	if cfg.meshKey.IsZero() {
+		var secret [32]byte
+		rand.Read(secret[:])
+		meshKey = hex.EncodeToString(secret[:])
+	}
+	if err := relay.SetMeshKey(meshKey); err != nil {
+		return fmt.Errorf("configure DERP mesh: %w", err)
 	}
 	mesh, err := newMeshClients(relay, cfg.MeshPeers)
 	if err != nil {
@@ -63,6 +75,8 @@ func serve(ctx context.Context, cfg config) error {
 		PerClientRateBurstBytes:       cfg.PerClientBurstBytes,
 	})
 	derpMetrics := relay.ExpVar(true)
+	policy := &admissionPolicy{}
+	policy.allowed.Store(&cfg.allowed)
 
 	var rejected atomic.Uint64
 	admin := http.NewServeMux()
@@ -72,7 +86,7 @@ func serve(ctx context.Context, cfg config) error {
 			http.Error(w, "invalid admission request", http.StatusBadRequest)
 			return
 		}
-		_, allowed := cfg.allowed[request.NodePublic]
+		allowed := policy.allows(request.NodePublic)
 		if !allowed {
 			rejected.Add(1)
 			slog.Warn("DERP node denied", "node", request.NodePublic, "source", request.Source)
@@ -85,9 +99,13 @@ func serve(ctx context.Context, cfg config) error {
 		_ = json.NewEncoder(w).Encode(struct {
 			DERP               json.RawMessage `json:"derp"`
 			RejectedAdmissions uint64          `json:"rejected_admissions"`
+			AdmissionReloads   uint64          `json:"admission_reloads"`
+			RevocationRequests uint64          `json:"revocation_requests"`
 		}{
 			DERP:               json.RawMessage(derpMetrics.String()),
 			RejectedAdmissions: rejected.Load(),
+			AdmissionReloads:   policy.reloads.Load(),
+			RevocationRequests: policy.revocations.Load(),
 		})
 	})
 
@@ -139,6 +157,9 @@ func serve(ctx context.Context, cfg config) error {
 			return nil
 		})
 	}
+	group.Go(func() error {
+		return serveError(ctx, "DERP admission control", policy.run(ctx, relay, configPath, reloads))
+	})
 	group.Go(func() error {
 		<-ctx.Done()
 		https.Close()

@@ -59,6 +59,8 @@ AMARCONNECT_SMOKE_MODE=provision AMARCONNECT_SMOKE_DIR="$tmp" \
 {
     IFS= read -r server_node_key
     IFS= read -r client_node_key
+    IFS= read -r probe_node_key
+    IFS= read -r authorized_node_key
 } <"$tmp/node-keys"
 openssl rand -hex 32 >"$tmp/mesh.key"
 
@@ -76,7 +78,7 @@ hostname = "$name.amarconnect.test"
 certificate = "tls/$name.pem"
 private_key = "tls/$name.key"
 node_key_file = "derp.key"
-allow_nodes = ["$server_node_key", "$client_node_key"]
+allow_nodes = ["$server_node_key", "$client_node_key", "$probe_node_key", "$authorized_node_key"]
 mesh_key_file = "mesh.key"
 
 [[mesh_peers]]
@@ -209,6 +211,37 @@ timed_status() {
     expect_status "$label (${elapsed} ms)" "$result"
 }
 
+probe_session() {
+    docker exec -d --env AMARCONNECT_SMOKE_MODE=session --env AMARCONNECT_SMOKE_DERP_HOST="$1" \
+        --env AMARCONNECT_SMOKE_DERP_KEY="/demo/project/secrets/${3:-revocation-probe}.key" \
+        "$c" sh -c 'exec /demo/bin/smoke-fixture >"$1" 2>&1' sh "/tmp/$2.log"
+}
+
+probe_logged() {
+    docker exec "$c" grep -qx "$1" "/tmp/$2.log"
+}
+
+probe_still_connected() {
+    if ! probe_logged connected "$1" || probe_logged disconnected "$1"; then
+        printf 'Expected %s to stay connected.\n' "$1" >&2
+        return 1
+    fi
+}
+
+reload_logged() {
+    docker logs "$1" 2>&1 | grep -q "$2"
+}
+
+reload_allowlist() {
+    printf '%s\n' "$1" >"$tmp/allowlist"
+    for name in relay1 relay2; do
+        sed -e "/^allow_nodes = /r $tmp/allowlist" -e '/^allow_nodes = /d' \
+            "$tmp/$name/relay.toml" >"$tmp/$name/relay.next"
+        mv "$tmp/$name/relay.next" "$tmp/$name/relay.toml"
+    done
+    docker kill --signal HUP "$relay1" "$relay2" >/dev/null
+}
+
 retry 10 relay_stats "$relay2" >/dev/null
 create_device "$a" a "$direct" connectd-lite
 create_device "$b" b "$direct" connectd-full
@@ -252,6 +285,46 @@ echo 'Both relays forwarded mesh packets while the peers used different relays.'
 docker exec -d "$c" sh -c 'echo "$$" >/tmp/monitord.pid; exec /demo/bin/monitord watch >/tmp/monitord.log 2>&1'
 sample=$(retry 30 docker exec "$c" grep -m 1 '^{"wifi_enabled":true,.*"acceleration_z":' /tmp/monitord.log)
 expect_status 'C watch over DERP' "$sample"
+
+relay_starts=$(docker inspect -f '{{.State.StartedAt}}' "$relay1" "$relay2")
+probe_session "$relay1_host" r1-first
+probe_session "$relay1_host" r1-second
+probe_session "$relay2_host" r2-first
+probe_session "$relay1_host" r1-authorized authorized-probe
+probe_session "$relay2_host" r2-authorized authorized-probe
+for probe in r1-first r1-second r2-first r1-authorized r2-authorized; do
+    retry 5 probe_logged connected "$probe"
+done
+reload_allowlist 'allow_nodes = ["invalid-node-key"]'
+retry 5 reload_logged "$relay1" 'DERP allowlist reload rejected'
+retry 5 reload_logged "$relay2" 'DERP allowlist reload rejected'
+timed_status 'C with an invalid relay allowlist rejected'
+for probe in r1-first r1-second r2-first r1-authorized r2-authorized; do
+    probe_still_connected "$probe"
+done
+
+reload_allowlist "allow_nodes = [\"$server_node_key\", \"$client_node_key\", \"$authorized_node_key\"]"
+for probe in r1-first r1-second r2-first; do retry 5 probe_logged disconnected "$probe"; done
+for host in "$relay1_host" "$relay2_host"; do
+    docker exec --env AMARCONNECT_SMOKE_MODE=reject --env AMARCONNECT_SMOKE_DERP_HOST="$host" \
+        --env AMARCONNECT_SMOKE_DERP_KEY=/demo/project/secrets/revocation-probe.key "$c" /demo/bin/smoke-fixture
+done
+for container in "$relay1" "$relay2"; do
+    retry 5 reload_logged "$container" "DERP node denied.*node=$probe_node_key"
+done
+timed_status 'C through the mesh after revocation'
+
+reload_allowlist "allow_nodes = [\"$server_node_key\", \"$client_node_key\", \"$probe_node_key\", \"$authorized_node_key\"]"
+retry 5 reload_logged "$relay1" 'DERP allowlist reloaded.*nodes=4'
+retry 5 reload_logged "$relay2" 'DERP allowlist reloaded.*nodes=4'
+probe_session "$relay1_host" r1-restored
+probe_session "$relay2_host" r2-restored
+retry 5 probe_logged connected r1-restored
+retry 5 probe_logged connected r2-restored
+probe_still_connected r1-authorized
+probe_still_connected r2-authorized
+[ "$(docker inspect -f '{{.State.StartedAt}}' "$relay1" "$relay2")" = "$relay_starts" ]
+echo 'Both relays reloaded admission and revoked existing sessions without restarting.'
 
 docker network disconnect "$direct" "$b"
 if docker exec "$a" /demo/bin/hellod status >"$tmp/outage.log" 2>&1; then

@@ -27,7 +27,7 @@ func newCommand() *cli.Command {
 				_, err := fmt.Fprintln(cmd.Writer, "Configuration valid")
 				return err
 			}
-			return serve(ctx, cfg)
+			return serve(ctx, cfg, cmd.String("config"))
 		},
 		Commands: []*cli.Command{{
 			Name:      "init-key",
