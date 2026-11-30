@@ -7,20 +7,17 @@ credentials. Each receiving broker continues to enforce its peer read grants.
 
 ## Build and configure the relay
 
-Build with Go 1.27.4 or later. From the repository root, create a persistent
-DERP key in the relay's deployment directory.
+Build with Go 1.27.4 or later. From the repository root, build and install the
+relay binary:
 
 ```sh
 make relayd
-mkdir -p relay
-./bin/relayd init-key relay/derp.key
+sudo install -o root -g root -m 0755 bin/relayd /usr/local/bin/relayd
 ```
 
 Use a TLS certificate for the relay's DNS hostname, including any
-intermediate certificates it needs to serve. Install the certificate and
-private key beside `relay.toml`, and make the private files readable by the
-relay service account. Keep `derp.key` across restarts. Devices using a private
-CA must trust that CA when fetching the map and connecting to the relay.
+intermediate certificates it needs to serve. Devices using a private CA must
+trust that CA when fetching the map and connecting to the relay.
 
 On the dialing device, use Tailcat to generate a client identity once.
 Add the printed public node key to `allow_nodes` on the relay.
@@ -30,9 +27,10 @@ tailcat genkey --client --key=./client.private.json
 ```
 
 Save the following as `relay/relay.toml`. Paths resolve relative to that
-file. Use the public port in `listen` so the advertised port matches the
-one devices can reach. Set `stun_listen` to enable UDP endpoint discovery for
-Tailcat.
+file. For the systemd installation below, change the credential paths to the
+absolute paths shown. Use the public port in `listen` so the advertised port
+matches the one devices can reach. Set `stun_listen` to enable UDP endpoint
+discovery for Tailcat.
 
 ```toml
 listen = ":443"
@@ -50,14 +48,104 @@ per_client_bytes_per_second = 4194304
 per_client_burst_bytes = 262144
 ```
 
-Validate and start the relay. Run it under a service account with permission
-to bind the chosen port. For example, systemd can grant
-`CAP_NET_BIND_SERVICE` for port 443.
+For a foreground run, validate and start the relay directly. For a persistent
+host deployment, use the systemd unit below. It grants only
+`CAP_NET_BIND_SERVICE` for the default port 443.
 
 ```sh
 ./bin/relayd --config relay/relay.toml --check-config
 ./bin/relayd --config relay/relay.toml
 ```
+
+## Install as a systemd service
+
+The [example unit](../examples/systemd/relayd.service) runs `relayd` as a
+dedicated, non-login `relayd` user. It allows writes only to the private
+temporary directory and restricts network address families to Unix and IP
+sockets. The status listener remains on loopback. Install the binary and
+create the account and root-controlled configuration directories:
+
+```sh
+sudo useradd --system --user-group --no-create-home \
+  --home-dir /nonexistent --shell /usr/sbin/nologin relayd
+sudo install -d -o root -g relayd -m 0750 /etc/amarconnect-relayd
+sudo install -d -o root -g relayd -m 0750 /etc/amarconnect-relayd/tls
+```
+
+Install the certificate chain and TLS private key so the service can read
+them, but cannot replace them. Keep the parent directories owned by root and
+not writable by `relayd`:
+
+```sh
+sudo install -o relayd -g relayd -m 0400 fullchain.pem \
+  /etc/amarconnect-relayd/tls/fullchain.pem
+sudo install -o relayd -g relayd -m 0400 tls.key \
+  /etc/amarconnect-relayd/tls/tls.key
+```
+
+Generate the DERP node key once and keep it across restarts. Its file must be
+owned by the service account and mode `0600` or stricter; placing it in a
+root-owned, non-writable directory lets the service read it without being able
+to replace it:
+
+```sh
+tmpdir=$(mktemp -d)
+trap 'rm -rf -- "$tmpdir"' EXIT
+/usr/local/bin/relayd init-key "$tmpdir/derp.key"
+sudo install -o relayd -g relayd -m 0400 "$tmpdir/derp.key" \
+  /etc/amarconnect-relayd/derp.key
+```
+
+Configure absolute credential paths and keep the status endpoint loopback-only:
+
+```toml
+listen = ":443"
+status_listen = "127.0.0.1:8080"
+hostname = "relay.robots.example"
+region_id = 900
+certificate = "/etc/amarconnect-relayd/tls/fullchain.pem"
+private_key = "/etc/amarconnect-relayd/tls/tls.key"
+node_key_file = "/etc/amarconnect-relayd/derp.key"
+allow_nodes = ["nodekey:REPLACE_WITH_CLIENT_PUBLIC_KEY"]
+```
+
+Install the config as root-owned and readable by the service group, then
+install and enable the unit:
+
+```sh
+sudo install -o root -g relayd -m 0640 relay.toml \
+  /etc/amarconnect-relayd/relay.toml
+sudo install -o root -g root -m 0644 examples/systemd/relayd.service \
+  /etc/systemd/system/relayd.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now relayd.service
+```
+
+The unit validates configuration and credentials before every start. Check
+startup and shutdown logs with `journalctl -u relayd.service`. Permit inbound
+TCP on the configured DERP port from devices and mesh peers. If STUN is
+enabled, permit its configured UDP port too. Do not expose the loopback status
+port through a firewall or proxy. A host-local monitoring agent can query it:
+
+```sh
+curl -fsS http://127.0.0.1:8080/metrics
+systemctl is-active relayd.service
+```
+
+The unit reload action sends `SIGHUP`, which reloads only `allow_nodes`; use
+`systemctl reload relayd.service` after atomically replacing that config.
+Certificate, listener, and mesh changes require a restart. After installing
+renewed TLS credentials, validate and restart:
+
+```sh
+sudo -u relayd /usr/local/bin/relayd \
+  --config /etc/amarconnect-relayd/relay.toml --check-config
+sudo systemctl restart relayd.service
+```
+
+The status counters reset on restart. Back up the DERP node key securely and
+preserve it when replacing the host or rotating TLS credentials: changing it
+changes the relay's DERP identity.
 
 ## Provision the receiving device
 
@@ -90,8 +178,9 @@ broker uses embedded Tailcat at runtime.
 Give each relay its own TLS credentials and DERP identity. Use the same
 `region_id` and device `allow_nodes` on every relay in the region. Create a
 shared mesh key once, distribute it to the relay hosts, and make it readable
-only by the relay service account. A relay presenting this key is trusted
-to forward packets for its connected devices.
+only by the relay service account. Install it with owner `relayd`, mode
+`0400`, in the root-owned configuration directory as described above. A relay
+presenting this key is trusted to forward packets for its connected devices.
 
 ```sh
 umask 077
