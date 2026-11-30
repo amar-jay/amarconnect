@@ -26,6 +26,24 @@ With all peer listeners omitted, the broker is outbound-only. An omitted
 peer address makes that entry inbound-only. The exact DNS SAN identifies the peer
 even when its TCP address is an IP. TLS 1.3 and ALPN `amarconnect/1` are required.
 
+## Create a peer certificate bundle
+
+With OpenSSL 3 or later on PATH, build `connectc` and pass the DNS identities
+you use in `project.toml`:
+
+```sh
+make build
+./bin/connectc certs --out tls device-a.amarconnect.test device-b.amarconnect.test
+```
+
+The command creates a new directory with `ca.pem` and one `.pem` and `.key`
+pair per peer. Each pair is named for the first DNS label, such as
+`device-a.pem` and `device-a.key`. The full DNS name goes in the certificate's
+SAN, and both client and server TLS uses are enabled. Certificates are valid
+for 30 days by default. Set `--days` to change that. Each run issues a fresh
+bundle and discards its CA signing key, so issue all peers for that bundle
+together.
+
 ## Optional QUIC fallback
 
 Use `make connectd-full` and run `bin/connectd-full` for QUIC or Tailcat.

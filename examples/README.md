@@ -6,11 +6,11 @@ generated bindings, and Go module. Each module uses the repository root as
 a local Amarconnect dependency through its `go.mod`. Wi-Fi and motion schemas are copied into both projects
 because they are the contract shared over the network.
 
-From the repository root, build and create the loopback demo certificates:
+From the repository root, build and create the loopback demo certificates with OpenSSL 3 or later:
 
 ```sh
 make build
-sh examples/create-certs.sh
+./bin/connectc certs --out examples/tls device-a.amarconnect.test device-b.amarconnect.test
 ```
 
 Each device uses one broker socket. The `[services]` entries point at the
@@ -51,9 +51,11 @@ make -C examples/a bindings CONNECTC=../../bin/connectc
 make -C examples/b bindings CONNECTC=../../bin/connectc
 ```
 
-The certificate script creates short-lived demo credentials under the ignored
-`examples/tls/` directory. The loopback address in the example config
-simulates the network link between devices.
+The demo certificates are stored under the ignored `examples/tls/`
+directory. Reuse the matching bundle on subsequent runs. The loopback
+address in the example config simulates the network link between devices.
+See the [certificate guide](../docs/network.md#create-a-peer-certificate-bundle)
+for bundle options.
 
 ## Run the network checks in Docker
 

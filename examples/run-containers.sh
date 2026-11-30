@@ -16,8 +16,9 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
 
-cp examples/create-certs.sh "$tmp/"
-sh "$tmp/create-certs.sh" >"$tmp/certs.log" 2>&1 || { cat "$tmp/certs.log" >&2; exit 1; }
+"$go_bin" build -o "$tmp/connectc" ./cmd/connectc
+"$tmp/connectc" certs --out "$tmp/tls" \
+    device-a.amarconnect.test device-b.amarconnect.test
 for device in a b; do
     mkdir -p "$tmp/$device/project" "$tmp/$device/tls"
     cp "$tmp/tls/ca.pem" "$tmp/tls/device-$device.pem" "$tmp/tls/device-$device.key" "$tmp/$device/tls/"

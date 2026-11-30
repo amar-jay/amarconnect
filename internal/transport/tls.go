@@ -7,12 +7,12 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
-	"time"
-
-	"amarconnect/api/frame"
 	"os"
 	"slices"
 	"strings"
+	"time"
+
+	"amarconnect/api/frame"
 )
 
 const StreamPeerProtocol = "amarconnect/1"
@@ -67,6 +67,24 @@ func (t *PeerTLS) ServerConfig(protocol string) *tls.Config {
 	config.NextProtos = []string{protocol}
 	config.ClientAuth = tls.RequireAndVerifyClientCert
 	return config
+}
+
+// ValidPeerIdentity reports whether name is a lowercase DNS peer identity.
+func ValidPeerIdentity(name string) bool {
+	if len(name) > 253 || net.ParseIP(name) != nil {
+		return false
+	}
+	for _, label := range strings.Split(name, ".") {
+		if len(label) == 0 || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
+			return false
+		}
+		for _, ch := range label {
+			if (ch < 'a' || ch > 'z') && (ch < '0' || ch > '9') && ch != '-' {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func VerifiedDNSNames(state tls.ConnectionState, protocol string) ([]string, error) {

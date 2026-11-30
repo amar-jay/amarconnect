@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 
@@ -17,23 +16,6 @@ import (
 	"amarconnect/internal/transport"
 	"amarconnect/internal/transport/tcptls"
 )
-
-func validIdentity(name string) bool {
-	if len(name) > 253 || net.ParseIP(name) != nil {
-		return false
-	}
-	for _, label := range strings.Split(name, ".") {
-		if len(label) == 0 || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
-			return false
-		}
-		for _, ch := range label {
-			if (ch < 'a' || ch > 'z') && (ch < '0' || ch > '9') && ch != '-' {
-				return false
-			}
-		}
-	}
-	return true
-}
 
 const (
 	peerTimeout     = 5 * time.Second
@@ -73,7 +55,7 @@ func NewPeerRPC(cfg Config, dir string, newTailcat TailcatFactory, newQUIC QUICF
 	}
 	identities := make(map[string]bool)
 	for name, peer := range cfg.Peers {
-		if name == "" || !validIdentity(peer.Identity) || identities[peer.Identity] {
+		if name == "" || !transport.ValidPeerIdentity(peer.Identity) || identities[peer.Identity] {
 			return nil, fmt.Errorf("peer %q requires a unique lowercase DNS identity", name)
 		}
 		identities[peer.Identity] = true

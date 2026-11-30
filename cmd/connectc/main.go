@@ -56,8 +56,8 @@ bindings: schema
 func main() {
 	os.Exit(cliapp.Run(&cli.Command{
 		Name:  "connectc",
-		Usage: "Initialize projects and generate build files",
-		Commands: []*cli.Command{initCommand(), generateCommand(), {
+		Usage: "Initialize projects, generate bindings, and create peer certificates",
+		Commands: []*cli.Command{initCommand(), generateCommand(), certsCommand(), {
 			Name:  "makefile",
 			Usage: "Print a Makefile for building daemons and generating bindings",
 			Action: func(_ context.Context, cmd *cli.Command) error {
