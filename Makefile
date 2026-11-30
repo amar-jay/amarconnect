@@ -1,10 +1,10 @@
 GO ?= go
 BIN_DIR ?= bin
 FLATC ?= flatc
-FULL_MODULES := internal/transport/quic internal/transport/tailcat cmd/connectd/full
-COMMANDS := $(patsubst cmd/%/,%,$(wildcard cmd/*/))
+FULL_MODULES := internal/transport/quic internal/transport/tailcat cmd/connectd/full cmd/relayd
+COMMANDS := $(patsubst cmd/%/,%,$(filter-out cmd/relayd/,$(wildcard cmd/*/)))
 
-.PHONY: all build connectd-lite connectd-full test vet fmt tidy schema clean help
+.PHONY: all build connectd-lite connectd-full relayd test vet fmt tidy schema clean help
 
 all: build
 
@@ -26,6 +26,10 @@ connectd-lite:
 connectd-full:
 	@mkdir -p "$(BIN_DIR)"
 	GOWORK=off $(GO) -C cmd/connectd/full build -o "$(abspath $(BIN_DIR))/connectd-full" .
+
+relayd:
+	@mkdir -p "$(BIN_DIR)"
+	GOWORK=off $(GO) -C cmd/relayd build -o "$(abspath $(BIN_DIR))/relayd" .
 
 test:
 	@set -e; for module in $(FULL_MODULES); do \
@@ -73,8 +77,9 @@ help:
 	@echo "build  Build cmd/<name>/ packages into $(BIN_DIR)/ (default)"
 	@echo "connectd-lite  Build connectd-lite with Unix and TCP/TLS"
 	@echo "connectd-full  Build connectd-full with QUIC and Tailcat (Go 1.27.4+)"
-	@echo "test   Run Go tests in the QUIC, Tailcat, and full broker modules"
-	@echo "vet    Run Go static checks in the QUIC, Tailcat, and full broker modules"
+	@echo "relayd  Build the standalone DERP relay (Go 1.27.4+)"
+	@echo "test   Run Go tests in the QUIC, Tailcat, full broker, and relay modules"
+	@echo "vet    Run Go static checks in the QUIC, Tailcat, full broker, and relay modules"
 	@echo "fmt    Format Go packages"
 	@echo "tidy   Update module dependencies"
 	@echo "schema Regenerate FlatBuffers bindings (downloads flatc on Linux x86-64 if missing)"

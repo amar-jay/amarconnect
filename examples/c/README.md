@@ -14,8 +14,9 @@ sh examples/smoke-test.sh
 
 The test starts all three devices in separate containers and provisions
 temporary mTLS and Tailcat credentials. It prints `A over TCP/TLS` and
-`C over Tailcat` results with enabled Wi-Fi and a motion sample. A local
-DERP relay lets the test run on private Docker networks.
+`C watch over DERP` results with enabled Wi-Fi and a motion sample. B and C
+use separate Docker networks and each opens an outbound connection to the
+`relayd` container.
 
 The [C config](project.toml) points TCP and QUIC at unused loopback ports
 inside C's container to exercise both fallback steps. The
@@ -37,6 +38,5 @@ Use `./bin/monitord status` for one JSON sample or `./bin/monitord watch`
 for continuous polling. The watch keeps polling after
 temporary read errors. C owns its Go module, schemas, and generated bindings.
 
-Tailcat may use a direct path or DERP inside the Docker network. To observe
-NAT hole punching, use separate devices behind NATs. See the
-[network guide](../../docs/network.md) for persistent credential setup.
+See the [relayd setup guide](../../docs/relayd.md) for running a fleet relay
+with persistent identities.

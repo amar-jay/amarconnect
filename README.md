@@ -24,6 +24,7 @@ Authorized peer reads use TCP/TLS. The full broker also supports optional
 QUIC and embedded Tailcat fallbacks.
 Tailcat attempts NAT hole punching and can relay traffic when a direct path
 is unavailable. See [inter-device reads](docs/network.md) for configuration.
+Use the standalone [relayd](docs/relayd.md) to host a DERP relay for your fleet.
 
 See [local messaging examples](docs/examples.md) for runnable demos.
 
@@ -35,13 +36,13 @@ make test
 make vet
 ```
 
-`make test` and `make vet` check the QUIC, Tailcat, and full broker
+`make test` and `make vet` check the QUIC, Tailcat, full broker, and relay
 modules. These checks require Go 1.27.4 or later. Run `go test ./...` and
 `go vet ./...` from the repository root to check the root module on Go 1.26.
 
 Keep reusable library code in the root package or subpackages. Add each binary
-as a `package main` under `cmd/<name>/`; `make build` discovers these directories
-and writes their binaries to `bin/<name>`.
+as a `package main` under `cmd/<name>/`. `make build` writes commands from the
+root module to `bin/<name>`. Use `make relayd` for the separate relay module.
 
 All executables use `github.com/urfave/cli/v3`. Follow this layout for new commands:
 

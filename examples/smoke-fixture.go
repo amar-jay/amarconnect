@@ -4,18 +4,19 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
-	"net"
 	"net/http"
 	"os"
 	"path/filepath"
 	"time"
 
 	"github.com/tailscale/tailcat"
-	"tailscale.com/derp/derpserver"
+	"tailscale.com/derp/derphttp"
+	"tailscale.com/net/netmon"
 	"tailscale.com/tailcfg"
 	"tailscale.com/types/key"
 	"tailscale.com/types/logger"
@@ -28,10 +29,12 @@ func main() {
 	switch os.Getenv("AMARCONNECT_SMOKE_MODE") {
 	case "provision":
 		err = provision(os.Getenv("AMARCONNECT_SMOKE_DIR"), os.Getenv("AMARCONNECT_SMOKE_DERP_HOST"))
-	case "relay":
-		err = serveRelay()
+	case "reject":
+		err = reject(os.Getenv("AMARCONNECT_SMOKE_DERP_HOST"))
+	case "stats":
+		err = stats()
 	default:
-		err = errors.New("expected the provision or relay smoke test mode")
+		err = errors.New("expected the provision, reject, or stats smoke test mode")
 	}
 	if err != nil {
 		slog.Error("smoke test fixture", "error", err)
@@ -45,11 +48,11 @@ func provision(dir, host string) error {
 	}
 	server := tailcat.NewPrivateKey()
 	server.Public.Region = []*tailcfg.DERPRegion{{
-		RegionID:   1,
-		RegionCode: "smoke",
+		RegionID:   900,
+		RegionCode: "amarconnect",
 		Nodes: []*tailcfg.DERPNode{{
 			Name:     "smoke-relay",
-			RegionID: 1,
+			RegionID: 900,
 			HostName: host,
 			DERPPort: relayPort,
 			STUNPort: -1,
@@ -67,6 +70,7 @@ func provision(dir, host string) error {
 	if err := os.WriteFile(filepath.Join(clientDir, "device-b.tailcat"), []byte(server.Public.Addr()), 0o600); err != nil {
 		return err
 	}
+	fmt.Println(server.Private.Public())
 	fmt.Println(client.Private.Public())
 	return nil
 }
@@ -79,18 +83,45 @@ func writeKey(path string, key *tailcat.PrivateKey) error {
 	return os.WriteFile(path, data, 0o600)
 }
 
-func serveRelay() error {
-	relay := derpserver.New(key.NewNode(), logger.Discard)
-	defer relay.Close()
-	listener, err := net.Listen("tcp", fmt.Sprintf(":%d", relayPort))
+func reject(host string) error {
+	c, err := derphttp.NewClient(key.NewNode(), fmt.Sprintf("https://%s:%d/derp", host, relayPort), logger.Discard, netmon.NewStatic())
 	if err != nil {
 		return err
 	}
-	defer listener.Close()
-	server := &http.Server{
-		Handler:           derpserver.Handler(relay),
-		ReadHeaderTimeout: 5 * time.Second,
+	defer c.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	stop := context.AfterFunc(ctx, func() { c.Close() })
+	defer stop()
+	if err = c.Connect(ctx); err == nil {
+		_, err = c.Recv()
 	}
-	slog.Info("smoke test DERP relay ready")
-	return server.ServeTLS(listener, "/demo/tls/smoke-relay.pem", "/demo/tls/smoke-relay.key")
+	if err == nil {
+		return errors.New("unexpected DERP message for an unlisted node")
+	}
+	return ctx.Err()
+}
+
+func stats() error {
+	client := http.Client{Timeout: time.Second}
+	response, err := client.Get("http://127.0.0.1:8080/metrics")
+	if err != nil {
+		return err
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return fmt.Errorf("relay metrics returned %s", response.Status)
+	}
+	var metrics struct {
+		DERP struct {
+			LocalClients int    `json:"gauge_clients_local"`
+			BytesSent    uint64 `json:"bytes_sent"`
+		} `json:"derp"`
+		Rejected uint64 `json:"rejected_admissions"`
+	}
+	if err := json.NewDecoder(response.Body).Decode(&metrics); err != nil {
+		return err
+	}
+	fmt.Println(metrics.DERP.LocalClients, metrics.DERP.BytesSent, metrics.Rejected)
+	return nil
 }
