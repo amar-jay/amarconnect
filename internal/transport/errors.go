@@ -19,6 +19,26 @@ type ReplyError struct {
 
 func (e *ReplyError) Error() string { return fmt.Sprintf("%s: %s", e.Code, e.Message) }
 
+// CallError carries the delivery stage and underlying call failure.
+type CallError struct {
+	Outcome frame.CallOutcome
+	Err     error
+}
+
+func (e *CallError) Error() string { return e.Err.Error() }
+func (e *CallError) Unwrap() error { return e.Err }
+
+func CallOutcomeOf(err error) frame.CallOutcome {
+	if err == nil {
+		return frame.CallOutcomeReplied
+	}
+	var call *CallError
+	if errors.As(err, &call) {
+		return call.Outcome
+	}
+	return frame.CallOutcomeUnknown
+}
+
 func ErrorCode(err error) frame.ErrorCode {
 	var reply *ReplyError
 	var network net.Error

@@ -25,8 +25,11 @@ The download uses `curl`, `unzip`, and `sha256sum`. Use
 `make schema FLATC=/path/to/flatc` to select a compiler.
 Normal builds use the generated bindings directly.
 
-The gRPC and FlatBuffers wire formats are incompatible. Upgrade the daemon,
-clients, and service providers together.
+Keep existing field positions and enum values stable within the current
+FlatBuffers protocol. Add optional fields at the end of the table and choose
+defaults that older senders can omit. For example, a command error from an
+older broker omits `call_outcome` and decodes as `Unknown`. Use a new
+protocol version for incompatible changes.
 
 ## Deadlines and slow subscribers
 
@@ -39,16 +42,23 @@ A subscription can remain idle. Each subscriber has one pending update slot
 and a newer publication replaces any queued update. Socket buffers can still
 hold previously sent frames. If a frame write stalls for five seconds, the
 server closes the subscriber's connection and frees its slot. The broker
-accepts up to 128 simultaneous subscriptions across all topics. On reconnect,
-a subscriber receives the latest retained value if one exists.
+accepts up to 128 persistent Unix streams across subscriptions and readiness
+watches. This leaves inbound capacity for short requests. Valid stream
+requests release their receive-frame reservation before persistent serving.
+On reconnect, a subscriber receives the latest retained value if one exists.
 
 ## Errors and restart recovery
 
 Failure replies include an `ErrorCode` and a diagnostic string. Use the code
 for decisions. Invalid input, missing routes or values, capacity limits,
 unsupported operations, peer unavailability, deadlines, cancellation, and
-internal failures have distinct codes. A missing reply still leaves a
-command's outcome unknown.
+internal failures have distinct codes. Generated calls use `ExchangeCall` to
+report delivery through `CallOutcomeOf(err)`. `NotDispatched` means the call
+was rejected or failed before sending to its provider. `Replied` means a
+provider reply arrived, including a typed rejection. `Unknown` means the
+caller lacks a definitive reply and should reconcile the outcome before
+issuing a command again. Older brokers may return `Unknown` for failures
+where a newer broker can report a more precise outcome.
 
 The motion watcher reconnects after a connection loss with backoff from 100 ms
 to two seconds. A delivered sample resets that backoff. The publisher discards

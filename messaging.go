@@ -23,6 +23,28 @@ func Exchange(ctx context.Context, socket string, msg Message) (Message, error) 
 	return transport.Exchange(ctx, socket, msg)
 }
 
+// ExchangeCall sends a single call. An error exposes its delivery stage through
+// CallOutcomeOf and the existing messaging code through CodeOf.
+func ExchangeCall(ctx context.Context, socket string, msg Message) (Message, error) {
+	return transport.ExchangeCall(ctx, socket, msg)
+}
+
+// CallOutcome describes what is known about delivery and the reply.
+type CallOutcome = frame.CallOutcome
+
+// CallError records a failed call's outcome and underlying error.
+type CallError = transport.CallError
+
+const (
+	CallOutcomeUnknown       = frame.CallOutcomeUnknown
+	CallOutcomeNotDispatched = frame.CallOutcomeNotDispatched
+	CallOutcomeReplied       = frame.CallOutcomeReplied
+)
+
+// CallOutcomeOf reports the delivery stage. A nil error means the call received
+// a reply. Older brokers can leave the outcome unknown on a failed call.
+func CallOutcomeOf(err error) CallOutcome { return transport.CallOutcomeOf(err) }
+
 func Open(ctx context.Context, socket string, msg Message) (net.Conn, func(), error) {
 	return transport.Open(ctx, socket, msg)
 }

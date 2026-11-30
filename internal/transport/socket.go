@@ -34,6 +34,7 @@ type Message struct {
 	PayloadType               string
 	Error                     string
 	ErrorCode                 frame.ErrorCode
+	callOutcome               frame.CallOutcome
 	deadlineUnixNanos         int64
 	ReceivedBytes             int
 	StatePublishedUnixNanos   int64
@@ -108,7 +109,7 @@ func readFrame(ctx context.Context, r io.Reader) (message Message, err error) {
 	}
 	return Message{Kind: kind, Peer: string(f.Peer()), budgetMillis: f.BudgetMillis(), reusableConnection: f.ReusableConnection(), Service: string(f.Service()), Operation: string(f.Operation()),
 		Topic: string(f.Topic()), Payload: payload, PayloadType: payloadType, Error: string(f.Error()), ErrorCode: f.ErrorCode(), deadlineUnixNanos: f.DeadlineUnixNanos(), ReceivedBytes: int(size) + len(header),
-		StatePublishedUnixNanos: f.StatePublishedUnixNanos()}, nil
+		StatePublishedUnixNanos: f.StatePublishedUnixNanos(), callOutcome: f.CallOutcome()}, nil
 }
 
 func encode(m Message) ([]byte, error) {
@@ -141,6 +142,7 @@ func encode(m Message) ([]byte, error) {
 	frame.MessageAddPayloadType(b, payloadType)
 	frame.MessageAddError(b, failure)
 	frame.MessageAddErrorCode(b, m.ErrorCode)
+	frame.MessageAddCallOutcome(b, m.callOutcome)
 	b.FinishWithFileIdentifier(frame.MessageEnd(b), []byte("AMRC"))
 	return b.FinishedBytes(), nil
 }
@@ -158,21 +160,30 @@ func Write(w io.Writer, m Message) error {
 	if err != nil {
 		return err
 	}
+	return writeFrame(w, data)
+}
+
+func writeFrame(w io.Writer, data []byte) error {
 	var header [4]byte
 	binary.BigEndian.PutUint32(header[:], uint32(len(data)))
 	if _, err := w.Write(header[:]); err != nil {
 		return err
 	}
-	_, err = w.Write(data)
+	_, err := w.Write(data)
 	return err
 }
 
 func Open(ctx context.Context, socket string, m Message) (net.Conn, func(), error) {
+	conn, closeConn, _, err := open(ctx, socket, m)
+	return conn, closeConn, err
+}
+
+func open(ctx context.Context, socket string, m Message) (net.Conn, func(), bool, error) {
 	conn, err := Dial(ctx, func() (net.Conn, error) {
 		return (&net.Dialer{}).DialContext(ctx, "unix", socket)
 	})
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, false, err
 	}
 	stop := context.AfterFunc(ctx, func() { conn.Close() })
 	closeConn := func() { stop(); conn.Close() }
@@ -184,23 +195,61 @@ func Open(ctx context.Context, socket string, m Message) (net.Conn, func(), erro
 	defer cancel()
 	deadline, _ := writeCtx.Deadline()
 	conn.SetWriteDeadline(deadline)
-	if err := Write(conn, m); err != nil {
+	data, err := encode(m)
+	if err != nil {
 		closeConn()
-		return nil, nil, contextError(ctx, err)
+		return nil, nil, false, contextError(ctx, err)
 	}
-	return conn, closeConn, nil
+	if err := writeFrame(conn, data); err != nil {
+		closeConn()
+		return nil, nil, true, contextError(ctx, err)
+	}
+	return conn, closeConn, true, nil
 }
 
 func Exchange(ctx context.Context, socket string, m Message) (Message, error) {
+	reply, _, err := exchange(ctx, socket, m)
+	return reply, err
+}
+
+// ExchangeCall sends one request and reports the known delivery stage on error.
+func ExchangeCall(ctx context.Context, socket string, m Message) (Message, error) {
+	if m.Kind != frame.KindCall && m.Kind != frame.KindHandle {
+		return Message{}, &CallError{Outcome: frame.CallOutcomeNotDispatched, Err: &ReplyError{
+			Code: frame.ErrorCodeInvalidArgument, Message: "expected a call request",
+		}}
+	}
+	reply, outcome, err := exchange(ctx, socket, m)
+	if err != nil {
+		return reply, &CallError{Outcome: outcome, Err: err}
+	}
+	return reply, nil
+}
+
+func exchange(ctx context.Context, socket string, m Message) (Message, frame.CallOutcome, error) {
 	ctx, cancel := context.WithTimeout(ctx, exchangeTimeout)
 	defer cancel()
-	conn, closeConn, err := Open(ctx, socket, m)
+	conn, closeConn, attemptedWrite, err := open(ctx, socket, m)
 	if err != nil {
-		return Message{}, err
+		outcome := frame.CallOutcomeNotDispatched
+		if attemptedWrite {
+			outcome = frame.CallOutcomeUnknown
+		}
+		return Message{}, outcome, err
 	}
 	defer closeConn()
 	reply, err := readReply(ctx, conn)
-	return reply, contextError(ctx, err)
+	err = contextError(ctx, err)
+	if err == nil || (m.Kind == frame.KindHandle && reply.Kind == frame.KindReply) {
+		return reply, frame.CallOutcomeReplied, err
+	}
+	if reply.Kind == frame.KindReply {
+		switch reply.callOutcome {
+		case frame.CallOutcomeNotDispatched, frame.CallOutcomeReplied:
+			return reply, reply.callOutcome, err
+		}
+	}
+	return reply, frame.CallOutcomeUnknown, err
 }
 
 func contextError(ctx context.Context, err error) error {
@@ -335,9 +384,9 @@ func serveConn(ctx context.Context, conn net.Conn, handle func(context.Context, 
 		readDeadline = deadline
 	}
 	conn.SetReadDeadline(readDeadline)
-	ctx, releaseFrames := beginFrameScope(ctx)
+	frameCtx, releaseFrames := beginFrameScope(ctx)
 	defer releaseFrames()
-	msg, err := readFrame(ctx, conn)
+	msg, err := readFrame(frameCtx, conn)
 	if err != nil {
 		return
 	}
@@ -347,10 +396,17 @@ func serveConn(ctx context.Context, conn net.Conn, handle func(context.Context, 
 		conn.Read(extra[:])
 		cancel()
 	}()
-	requestCtx := ctx
-	if msg.Kind != frame.KindSubscribe && msg.Kind != frame.KindWatchBroker && msg.deadlineUnixNanos != 0 {
+	requestCtx := frameCtx
+	stream := msg.Kind == frame.KindSubscribe || msg.Kind == frame.KindWatchBroker
+	if stream && len(msg.Payload) == 0 {
+		// Empty FlatBuffers vectors can still reference the receive buffer.
+		msg.Payload = nil
+		releaseFrames()
+		requestCtx = ctx
+	}
+	if !stream && msg.deadlineUnixNanos != 0 {
 		var cancelRequest context.CancelFunc
-		requestCtx, cancelRequest = context.WithDeadline(ctx, time.Unix(0, msg.deadlineUnixNanos))
+		requestCtx, cancelRequest = context.WithDeadline(requestCtx, time.Unix(0, msg.deadlineUnixNanos))
 		defer cancelRequest()
 	}
 	writeFailed := false
@@ -376,7 +432,7 @@ func serveConn(ctx context.Context, conn net.Conn, handle func(context.Context, 
 		return
 	}
 	if err := handle(requestCtx, msg, send); err != nil && !writeFailed {
-		_ = send(Message{Error: err.Error(), ErrorCode: ErrorCode(err)})
+		_ = send(Message{Error: err.Error(), ErrorCode: ErrorCode(err), callOutcome: CallOutcomeOf(err)})
 	}
 }
 

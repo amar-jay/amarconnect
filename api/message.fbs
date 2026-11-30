@@ -4,6 +4,8 @@ enum Kind : ubyte { Unknown = 0, Call = 2, Publish = 3, Subscribe = 4, Latest = 
 
 enum ErrorCode : ubyte { None, InvalidArgument, NotFound, Unavailable, DeadlineExceeded, ResourceExhausted, Internal, Canceled, Unsupported, RateLimited, PermissionDenied }
 
+enum CallOutcome : ubyte { Unknown, NotDispatched, Replied }
+
 table Message {
   kind:Kind;
   service:string;
@@ -18,6 +20,7 @@ table Message {
   budget_millis:uint;
   reusable_connection:bool;
   state_published_unix_nanos:long;
+  call_outcome:CallOutcome;
 }
 
 root_type Message;

@@ -21,8 +21,7 @@ type Broker struct {
 	services        map[string]string
 	mu              sync.Mutex
 	latest          map[string]*publication
-	subscriberCount int
-	lifecycle       chan struct{}
+	streams         chan struct{}
 	watchers        map[string]map[chan *publication]struct{}
 }
 
@@ -34,13 +33,13 @@ type publication struct {
 // New creates a broker with a fixed set of service routes.
 func New(services map[string]string, limits Limits) *Broker {
 	return &Broker{
-		limits:    limits,
-		ingress:   newBucket(limits.Ingress, limits.Burst),
-		fanout:    newBucket(limits.Fanout, limits.Burst),
-		services:  maps.Clone(services),
-		lifecycle: make(chan struct{}, 128),
-		latest:    make(map[string]*publication),
-		watchers:  make(map[string]map[chan *publication]struct{}),
+		limits:   limits,
+		ingress:  newBucket(limits.Ingress, limits.Burst),
+		fanout:   newBucket(limits.Fanout, limits.Burst),
+		services: maps.Clone(services),
+		streams:  make(chan struct{}, 128),
+		latest:   make(map[string]*publication),
+		watchers: make(map[string]map[chan *publication]struct{}),
 	}
 }
 
@@ -48,30 +47,26 @@ func (s *Broker) Handle(ctx context.Context, msg transport.Message, send func(tr
 	switch msg.Kind {
 	case frame.KindCall:
 		if msg.Service == "" || msg.Operation == "" {
-			return &transport.ReplyError{Code: frame.ErrorCodeInvalidArgument, Message: "service and operation are required"}
+			return undispatched(frame.ErrorCodeInvalidArgument, "service and operation are required")
 		}
 		socket := s.services[msg.Service]
 		if socket == "" {
-			return &transport.ReplyError{Code: frame.ErrorCodeNotFound, Message: "unknown service"}
+			return undispatched(frame.ErrorCodeNotFound, "unknown service")
 		}
 		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
 		msg.Kind = frame.KindHandle
-		reply, err := transport.Exchange(ctx, socket, msg)
+		reply, err := transport.ExchangeCall(ctx, socket, msg)
 		if err != nil {
 			var socketError *net.OpError
 			if errors.As(err, &socketError) && socketError.Op == "dial" && transport.ErrorCode(err) == frame.ErrorCodeUnavailable {
-				return &transport.ReplyError{Code: frame.ErrorCodeUnavailable, Message: "configured service is offline"}
+				return undispatched(frame.ErrorCodeUnavailable, "configured service is offline")
 			}
 			return err
 		}
 		return send(reply)
-	case frame.KindWatchBroker:
-		if msg.Service != "" || msg.Operation != "" || msg.Topic != "" || len(msg.Payload) != 0 ||
-			msg.Error != "" || msg.ErrorCode != frame.ErrorCodeNone || msg.Peer != "" {
-			return &transport.ReplyError{Code: frame.ErrorCodeInvalidArgument, Message: "broker watch takes no arguments"}
-		}
-		return s.watchBroker(ctx, send)
+	case frame.KindSubscribe, frame.KindWatchBroker:
+		return s.stream(ctx, msg, send)
 	case frame.KindPublish:
 		if err := s.publish(msg); err != nil {
 			return err
@@ -83,10 +78,15 @@ func (s *Broker) Handle(ctx context.Context, msg transport.Message, send func(tr
 			return err
 		}
 		return send(latest.message)
-	case frame.KindSubscribe:
-		return s.subscribe(ctx, msg.Topic, send)
 	default:
 		return &transport.ReplyError{Code: frame.ErrorCodeUnsupported, Message: "unsupported message kind"}
+	}
+}
+
+func undispatched(code frame.ErrorCode, message string) error {
+	return &transport.CallError{
+		Outcome: frame.CallOutcomeNotDispatched,
+		Err:     &transport.ReplyError{Code: code, Message: message},
 	}
 }
 
@@ -147,17 +147,35 @@ func (s *Broker) latestValue(name string) (*publication, error) {
 	return pub, nil
 }
 
-func (s *Broker) subscribe(ctx context.Context, name string, send func(transport.Message) error) error {
-	if err := validateTopic(name); err != nil {
+func (s *Broker) stream(ctx context.Context, msg transport.Message, send func(transport.Message) error) error {
+	if msg.Service != "" || msg.Operation != "" || len(msg.Payload) != 0 || msg.PayloadType != "" ||
+		msg.Error != "" || msg.ErrorCode != frame.ErrorCodeNone || msg.Peer != "" ||
+		msg.StatePublishedUnixNanos != 0 {
+		return &transport.ReplyError{Code: frame.ErrorCodeInvalidArgument, Message: "unexpected stream request fields"}
+	}
+	if msg.Kind == frame.KindWatchBroker {
+		if msg.Topic != "" {
+			return &transport.ReplyError{Code: frame.ErrorCodeInvalidArgument, Message: "broker watch takes no arguments"}
+		}
+	} else if err := validateTopic(msg.Topic); err != nil {
 		return err
 	}
+
+	select {
+	case s.streams <- struct{}{}:
+		defer func() { <-s.streams }()
+	default:
+		return &transport.ReplyError{Code: frame.ErrorCodeResourceExhausted, Message: "persistent stream limit reached"}
+	}
+	if msg.Kind == frame.KindWatchBroker {
+		return s.watchBroker(ctx, send)
+	}
+	return s.subscribe(ctx, msg.Topic, send)
+}
+
+func (s *Broker) subscribe(ctx context.Context, name string, send func(transport.Message) error) error {
 	updates := make(chan *publication, 1)
 	s.mu.Lock()
-	if s.subscriberCount >= 128 {
-		s.mu.Unlock()
-		return &transport.ReplyError{Code: frame.ErrorCodeResourceExhausted, Message: "subscriber limit reached"}
-	}
-	s.subscriberCount++
 	if s.watchers[name] == nil {
 		s.watchers[name] = make(map[chan *publication]struct{})
 	}
@@ -168,7 +186,6 @@ func (s *Broker) subscribe(ctx context.Context, name string, send func(transport
 	s.mu.Unlock()
 	defer func() {
 		s.mu.Lock()
-		s.subscriberCount--
 		delete(s.watchers[name], updates)
 		if len(s.watchers[name]) == 0 {
 			delete(s.watchers, name)
