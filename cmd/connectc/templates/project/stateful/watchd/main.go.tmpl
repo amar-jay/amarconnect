@@ -1,0 +1,56 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"time"
+
+	"github.com/amar-jay/amarconnect"
+	"github.com/urfave/cli/v3"
+	counter "{{MODULE}}/gen/starter/counter"
+)
+
+func main() {
+	os.Exit(amarconnect.RunCommand(&cli.Command{
+		Name:  "watchd",
+		Usage: "Read or watch recoverable counter state",
+		Commands: []*cli.Command{
+			{Name: "latest", Usage: "Read the current snapshot", Action: latest},
+			{Name: "watch", Usage: "Watch updates and recovery events", Action: watch},
+		},
+	}, os.Args))
+}
+
+func latest(ctx context.Context, cmd *cli.Command) error {
+	sockets, err := amarconnect.LoadProjectSockets("project.toml")
+	if err != nil {
+		return err
+	}
+	snapshot, err := LatestCounterSnapshotState(ctx, sockets.Socket)
+	if err != nil {
+		return err
+	}
+	return printSnapshot(cmd, snapshot, false, false)
+}
+
+func watch(ctx context.Context, cmd *cli.Command) error {
+	sockets, err := amarconnect.LoadProjectSockets("project.toml")
+	if err != nil {
+		return err
+	}
+	err = WatchCounterSnapshotState(ctx, sockets.Socket, 3*time.Second,
+		func(snapshot *counter.CounterSnapshotT, update amarconnect.StateUpdate) error {
+			return printSnapshot(cmd, snapshot, update.Stale, update.Resync)
+		})
+	if ctx.Err() != nil {
+		return nil
+	}
+	return err
+}
+
+func printSnapshot(cmd *cli.Command, snapshot *counter.CounterSnapshotT, stale, resync bool) error {
+	_, err := fmt.Fprintf(cmd.Writer, "count=%d updated_at=%s stale=%t resync=%t\n",
+		snapshot.Count, time.Unix(0, snapshot.UpdatedAtUnixNanos).UTC().Format(time.RFC3339Nano), stale, resync)
+	return err
+}

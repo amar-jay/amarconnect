@@ -1,0 +1,46 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"time"
+
+	"github.com/amar-jay/amarconnect"
+	"github.com/urfave/cli/v3"
+	greeting "{{MODULE}}/gen/starter/greeting"
+)
+
+func main() {
+	os.Exit(amarconnect.RunCommand(&cli.Command{
+		Name:      "greeterd",
+		Usage:     "Call the greeting service",
+		ArgsUsage: "say NAME",
+		Commands: []*cli.Command{
+			{
+				Name:      "say",
+				Usage:     "Request a greeting",
+				ArgsUsage: "NAME",
+				Action:    say,
+			},
+		},
+	}, os.Args))
+}
+
+func say(ctx context.Context, cmd *cli.Command) error {
+	if cmd.Args().Len() != 1 {
+		return cli.Exit("provide one name", 2)
+	}
+	sockets, err := amarconnect.LoadProjectSockets("project.toml")
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	reply, err := Greeting(ctx, sockets.Socket, &greeting.GreetingRequestT{Name: cmd.Args().First()})
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintln(cmd.Writer, reply.Message)
+	return err
+}

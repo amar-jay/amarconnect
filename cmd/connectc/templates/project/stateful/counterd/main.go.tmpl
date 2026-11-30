@@ -1,0 +1,75 @@
+package main
+
+import (
+	"context"
+	"log/slog"
+	"os"
+	"sync"
+	"time"
+
+	"github.com/amar-jay/amarconnect"
+	"github.com/urfave/cli/v3"
+	counter "{{MODULE}}/gen/starter/counter"
+)
+
+func main() {
+	os.Exit(amarconnect.RunCommand(&cli.Command{
+		Name:  "counterd",
+		Usage: "Serve and publish counter state",
+		Commands: []*cli.Command{
+			{Name: "serve", Action: serve},
+		},
+	}, os.Args))
+}
+
+type store struct {
+	mu      sync.RWMutex
+	count   uint64
+	changes chan struct{}
+}
+
+func (s *store) snapshot(context.Context) (*counter.CounterSnapshotT, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return &counter.CounterSnapshotT{
+		Count:              s.count,
+		UpdatedAtUnixNanos: time.Now().UnixNano(),
+	}, nil
+}
+
+func serve(ctx context.Context, _ *cli.Command) error {
+	current := &store{changes: make(chan struct{}, 1)}
+	handler, err := amarconnect.ServiceHandler("counter", CounterSnapshotOperation(current.snapshot))
+	if err != nil {
+		return err
+	}
+	return amarconnect.ServeUnixConfigured(ctx, "counter", amarconnect.UnixServeOptions{},
+		func(ctx context.Context, sockets amarconnect.ProjectSockets) amarconnect.RequestHandler {
+			go func() {
+				if err := MaintainCounterSnapshotState(ctx, sockets.Socket, time.Second, current.changes, current.snapshot); err != nil && ctx.Err() == nil {
+					slog.Error("counter state publisher stopped", "error", err)
+				}
+			}()
+			go current.run(ctx)
+			return handler
+		})
+}
+
+func (s *store) run(ctx context.Context) {
+	ticker := time.NewTicker(time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			s.mu.Lock()
+			s.count++
+			s.mu.Unlock()
+			select {
+			case s.changes <- struct{}{}:
+			default:
+			}
+		}
+	}
+}

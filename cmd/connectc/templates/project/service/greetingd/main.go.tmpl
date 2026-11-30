@@ -1,0 +1,39 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+
+	"github.com/amar-jay/amarconnect"
+	"github.com/urfave/cli/v3"
+	greeting "{{MODULE}}/gen/starter/greeting"
+)
+
+func main() {
+	os.Exit(amarconnect.RunCommand(&cli.Command{
+		Name:  "greetingd",
+		Usage: "Serve typed greeting requests",
+		Commands: []*cli.Command{
+			{Name: "serve", Action: serve},
+		},
+	}, os.Args))
+}
+
+func serve(ctx context.Context, _ *cli.Command) error {
+	handler, err := amarconnect.ServiceHandler("greeting", GreetingOperation(greet))
+	if err != nil {
+		return err
+	}
+	return amarconnect.ServeUnix(ctx, "greeting", handler)
+}
+
+func greet(_ context.Context, request *greeting.GreetingRequestT) (*greeting.GreetingReplyT, error) {
+	if request.Name == "" {
+		return nil, &amarconnect.ReplyError{
+			Code:    amarconnect.ErrorCodeInvalidArgument,
+			Message: "name is required",
+		}
+	}
+	return &greeting.GreetingReplyT{Message: fmt.Sprintf("Hello, %s!", request.Name)}, nil
+}

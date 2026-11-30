@@ -1,0 +1,13 @@
+namespace starter.counter;
+
+attribute "connect_name";
+attribute "connect_call";
+attribute "connect_state";
+
+table CounterSnapshot (connect_name: "CounterSnapshot", connect_call: "counter.snapshot", connect_state: "counter.state") {
+  count:ulong;
+  updated_at_unix_nanos:long;
+}
+
+root_type CounterSnapshot;
+file_identifier "CNTR";

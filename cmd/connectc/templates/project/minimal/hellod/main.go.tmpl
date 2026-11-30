@@ -1,0 +1,22 @@
+package main
+
+import (
+	"context"
+	"log/slog"
+	"os"
+
+	"github.com/amar-jay/amarconnect"
+	"github.com/urfave/cli/v3"
+)
+
+func main() {
+	os.Exit(amarconnect.RunCommand(&cli.Command{
+		Name:  "hellod",
+		Usage: "Minimal signal-aware daemon starter",
+		Action: func(ctx context.Context, _ *cli.Command) error {
+			slog.Info("daemon started")
+			<-ctx.Done()
+			return nil
+		},
+	}, os.Args))
+}

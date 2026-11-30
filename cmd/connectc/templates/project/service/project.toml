@@ -1,0 +1,4 @@
+socket = "/tmp/amarconnect.sock"
+
+[services]
+greeting = "/tmp/amarconnect-greeting.sock"

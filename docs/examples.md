@@ -20,15 +20,29 @@ cd robot
 ```
 
 Omit the directory argument to initialize the current directory. The target
-must be empty. The command creates a Go module, a Makefile, a local broker
-configuration, and a Dining Philosophers example with three participants.
-`schema/forks.fbs` defines the typed acquire and release requests and the
-waiter's reply. `schema/table_status.fbs` defines the current fork ownership
-snapshot. `--amarconnect` adds a local Go module replacement. A versioned
-`connectc` installed with `go install github.com/amar-jay/amarconnect/cmd/connectc@VERSION`
-pins its own module version when you omit that flag.
+must be empty. `--amarconnect` adds a local Go module replacement; a versioned
+`connectc` installed with
+`go install github.com/amar-jay/amarconnect/cmd/connectc@VERSION` pins its own
+module version when you omit that flag.
 
-Generate the bindings and build:
+`connectc init` defaults to the `minimal` template. Select another built-in
+starter with `--template`:
+
+| Template | What it creates |
+|---|---|
+| `minimal` | One signal-aware daemon, project configuration, and Makefile. It has no schema, so it does not need binding generation. |
+| `service` | A typed request/reply provider and client, plus a schema. |
+| `stateful` | A state publisher and watcher demonstrating retained snapshots, stale updates, and resync. |
+| `dining` | The three-philosopher typed request/reply and state example described below. |
+
+For example:
+
+```sh
+connectc init --template service example.com/robot ./robot
+```
+
+For `service`, `stateful`, and `dining`, generate the FlatBuffers and messaging
+bindings, then build:
 
 ```sh
 make bindings
@@ -36,7 +50,15 @@ go mod tidy
 make
 ```
 
-From the generated project directory, run these in separate terminals, in order:
+For `minimal`, run `go mod tidy` and then `make`; no binding-generation step is
+needed.
+
+### Dining Philosophers template
+
+The `dining` template creates `schema/forks.fbs` for typed acquire/release
+requests and `schema/table_status.fbs` for the current fork ownership snapshot.
+From the generated project directory, run these in separate terminals, in
+order:
 
 ```sh
 connectd --config project.toml
@@ -54,17 +76,18 @@ marks the old value stale and receives a fresh snapshot after reconnecting.
 A philosopher with an interrupted command can be restarted once the table
 state has been checked.
 
-Each philosopher thinks, asks the waiter for its two neighboring forks through
-`connectd`, eats when granted, and returns the forks. The waiter grants both
-forks atomically, which avoids deadlock from each philosopher holding one
+Each philosopher thinks, asks the waiter for its two neighboring forks
+through `connectd`, eats when granted, and returns the forks. The waiter grants
+both forks atomically, which avoids deadlock from each philosopher holding one
 fork. A busy reply means neither fork was granted, so the philosopher pauses
 and asks again. The demo does not guarantee fairness. If a philosopher is
 killed while holding forks or a grant reply is lost, stop the demo processes
 and restart the waiter to reset the table.
 
-Add more daemons in direct child directories ending in `d`, each with a
-`main.go` entry point. Use `make build BIN_DIR=/path/to/output` to choose a
-different output directory.
+Each template includes a README with its exact run commands. Add more daemons
+in direct child directories ending in `d`, each with a `main.go` entry point.
+Use `make build BIN_DIR=/path/to/output` to choose a different output
+directory.
 
 See the [systemd walkthrough](systemd.md) to run the scaffold as services.
 

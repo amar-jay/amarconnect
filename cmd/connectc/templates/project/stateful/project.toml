@@ -1,4 +1,4 @@
 socket = "/tmp/amarconnect.sock"
 
 [services]
-waiter = "/tmp/amarconnect-waiterd.sock"
+counter = "/tmp/amarconnect-counter.sock"

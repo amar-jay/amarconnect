@@ -2,8 +2,9 @@ package main
 
 import (
 	"context"
-	_ "embed"
+	"embed"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,46 +14,58 @@ import (
 	"github.com/urfave/cli/v3"
 )
 
-const amarconnectModule = "github.com/amar-jay/amarconnect"
+const (
+	amarconnectModule   = "github.com/amar-jay/amarconnect"
+	defaultInitTemplate = "minimal"
+)
 
-//go:embed templates/project/philosopherd/main.go.tmpl
-var philosopherDaemon string
+//go:embed templates/project
+var projectTemplates embed.FS
 
-//go:embed templates/project/waiterd/main.go.tmpl
-var waiterDaemon string
+type initTemplate struct {
+	name, description, directory string
+}
 
-//go:embed templates/project/schema/forks.fbs.tmpl
-var forkSchema string
-
-//go:embed templates/project/schema/table_status.fbs.tmpl
-var tableStatusSchema string
-
-//go:embed templates/project/project.toml
-var projectConfig string
+var initTemplates = []initTemplate{
+	{name: "minimal", description: "minimal signal-aware daemon", directory: "templates/project/minimal"},
+	{name: "service", description: "typed request/reply provider and client", directory: "templates/project/service"},
+	{name: "stateful", description: "state publisher and recoverable watcher", directory: "templates/project/stateful"},
+	{name: "dining", description: "Dining Philosophers typed messaging example", directory: "templates/project/dining"},
+}
 
 func initCommand() *cli.Command {
 	return &cli.Command{
 		Name:      "init",
-		Usage:     "Initialize an Amarconnect project in an empty directory",
+		Usage:     "Initialize an Amarconnect project from a built-in template",
 		ArgsUsage: "MODULE [DIRECTORY]",
 		Flags: []cli.Flag{
+			&cli.StringFlag{
+				Name:  "template",
+				Value: defaultInitTemplate,
+				Usage: initTemplateUsage(),
+			},
 			&cli.StringFlag{Name: "amarconnect", Usage: "Use a local Amarconnect checkout at PATH", TakesFile: true},
 		},
 		Action: func(ctx context.Context, cmd *cli.Command) error {
 			args := cmd.Args()
 			if args.Len() < 1 || args.Len() > 2 || strings.HasPrefix(args.First(), "-") {
-				return fmt.Errorf("usage: connectc init MODULE [DIRECTORY]")
+				return fmt.Errorf("usage: connectc init [--template NAME] MODULE [DIRECTORY]")
 			}
 			dir := args.Get(1)
 			if dir == "" {
 				dir = "."
 			}
-			return initProject(ctx, dir, args.First(), cmd.String("amarconnect"))
+			return initProject(ctx, dir, args.First(), cmd.String("amarconnect"), cmd.String("template"))
 		},
 	}
 }
 
-func initProject(ctx context.Context, dir, module, checkout string) error {
+func initProject(ctx context.Context, dir, module, checkout, templateName string) error {
+	template, ok := findInitTemplate(templateName)
+	if !ok {
+		return fmt.Errorf("unknown project template %q (choose %s)", templateName, strings.Join(initTemplateNames(), ", "))
+	}
+
 	var dependencyArgs []string
 	if checkout != "" {
 		path, err := filepath.Abs(checkout)
@@ -92,35 +105,85 @@ func initProject(ctx context.Context, dir, module, checkout string) error {
 		}
 	}
 
-	for _, name := range []string{"philosopherd", "waiterd", "schema"} {
-		if err := os.Mkdir(filepath.Join(dir, name), 0o755); err != nil {
-			return err
+	files := []projectFile{
+		{name: "Makefile", content: []byte(makefile)},
+		{name: ".gitignore", content: []byte("/bin/\n")},
+	}
+	err = fs.WalkDir(projectTemplates, template.directory, func(source string, entry fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
 		}
-	}
-
-	files := []struct{ name, content string }{
-		{"Makefile", makefile},
-		{"philosopherd/main.go", strings.ReplaceAll(philosopherDaemon, "{{MODULE}}", module)},
-		{"waiterd/main.go", strings.ReplaceAll(waiterDaemon, "{{MODULE}}", module)},
-		{"schema/forks.fbs", forkSchema},
-		{"schema/table_status.fbs", tableStatusSchema},
-		{"project.toml", projectConfig},
-		{".gitignore", "/bin/\n"},
-	}
-	for _, file := range files {
-		path := filepath.Join(dir, file.name)
-		out, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+		if entry.IsDir() {
+			return nil
+		}
+		relative, err := filepath.Rel(template.directory, filepath.FromSlash(source))
 		if err != nil {
 			return err
 		}
-		_, writeErr := out.WriteString(file.content)
-		closeErr := out.Close()
-		if writeErr != nil {
-			return writeErr
+		content, err := projectTemplates.ReadFile(source)
+		if err != nil {
+			return err
 		}
-		if closeErr != nil {
-			return closeErr
+		files = append(files, projectFile{
+			name:    strings.TrimSuffix(relative, ".tmpl"),
+			content: []byte(strings.ReplaceAll(string(content), "{{MODULE}}", module)),
+		})
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	for _, file := range files {
+		if err := writeProjectFile(dir, file); err != nil {
+			return err
 		}
 	}
 	return nil
+}
+
+type projectFile struct {
+	name    string
+	content []byte
+}
+
+func findInitTemplate(name string) (initTemplate, bool) {
+	for _, template := range initTemplates {
+		if template.name == name {
+			return template, true
+		}
+	}
+	return initTemplate{}, false
+}
+
+func initTemplateUsage() string {
+	choices := make([]string, 0, len(initTemplates))
+	for _, template := range initTemplates {
+		choices = append(choices, template.name+": "+template.description)
+	}
+	return "Project template (" + strings.Join(choices, "; ") + ")"
+}
+
+func initTemplateNames() []string {
+	names := make([]string, 0, len(initTemplates))
+	for _, template := range initTemplates {
+		names = append(names, template.name)
+	}
+	return names
+}
+
+func writeProjectFile(dir string, file projectFile) error {
+	path := filepath.Join(dir, file.name)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	out, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
+		return err
+	}
+	_, writeErr := out.Write(file.content)
+	closeErr := out.Close()
+	if writeErr != nil {
+		return writeErr
+	}
+	return closeErr
 }

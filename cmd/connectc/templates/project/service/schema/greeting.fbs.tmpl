@@ -1,0 +1,17 @@
+namespace starter.greeting;
+
+attribute "connect_name";
+attribute "connect_call";
+attribute "connect_request";
+attribute "connect_request_id";
+
+table GreetingRequest {
+  name:string;
+}
+
+table GreetingReply (connect_name: "Greeting", connect_call: "greeting.say", connect_request: "GreetingRequest", connect_request_id: "GREQ") {
+  message:string;
+}
+
+root_type GreetingReply;
+file_identifier "GREP";
