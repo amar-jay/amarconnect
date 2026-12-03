@@ -7,33 +7,12 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
 
 	"github.com/amar-jay/amarconnect/internal/projectconfig"
-	"github.com/urfave/cli/v3"
 )
-
-func validateCommand() *cli.Command {
-	return &cli.Command{
-		Name:  "validate",
-		Usage: "Validate project configuration, generated bindings, and toolchain",
-		Flags: []cli.Flag{
-			&cli.StringFlag{Name: "config", Value: "project.toml", Usage: "Path to project configuration", TakesFile: true},
-		},
-		Action: func(ctx context.Context, cmd *cli.Command) error {
-			if cmd.Args().Len() != 0 {
-				return fmt.Errorf("validate takes no arguments")
-			}
-			if cmd.String("config") == "" {
-				return fmt.Errorf("--config must not be empty")
-			}
-			return validateProject(ctx, cmd.String("config"), cmd.Writer, cmd.ErrWriter)
-		},
-	}
-}
 
 func validateProject(ctx context.Context, configPath string, output, warnings io.Writer) error {
 	absConfigPath, err := filepath.Abs(configPath)
@@ -221,29 +200,4 @@ func validateFlatbufferBindings(ctx context.Context, projectDir string, schemas 
 		issues = append(issues, fmt.Sprintf("inspect FlatBuffers output directory: %v", err))
 	}
 	return issues
-}
-
-func checkTool(ctx context.Context, dir, name string, args ...string) error {
-	_, err := runTool(ctx, dir, name, args...)
-	return err
-}
-
-func runTool(ctx context.Context, dir, name string, args ...string) (string, error) {
-	command := name
-	if !filepath.IsAbs(command) && strings.ContainsRune(command, filepath.Separator) {
-		command = filepath.Join(dir, command)
-	} else if !strings.ContainsRune(command, filepath.Separator) {
-		resolved, err := exec.LookPath(command)
-		if err != nil {
-			return "", fmt.Errorf("%s is unavailable: %w", name, err)
-		}
-		command = resolved
-	}
-	cmd := exec.CommandContext(ctx, command, args...)
-	cmd.Dir = dir
-	output, err := cmd.CombinedOutput()
-	if err != nil {
-		return "", fmt.Errorf("%s %s failed: %w: %s", name, strings.Join(args, " "), err, strings.TrimSpace(string(output)))
-	}
-	return string(output), nil
 }
