@@ -63,7 +63,7 @@ fi
 	var b strings.Builder
 	b.WriteString(unitsHeader)
 	fmt.Fprintf(&b, `# Installs the project's daemons and units. Run it as root from any directory,
-# usually through `+"`sudo make install`"+`. The optional argument is the build directory.
+# usually through `+"`make install`"+`. The optional argument is the build directory.
 set -eu
 cd "$(dirname "$0")/../.."
 bin_dir=${1:-bin}
@@ -132,7 +132,7 @@ grant_devices() {
 }
 
 if [ "$(id -u)" -ne 0 ]; then
-	echo "install.sh must run as root (try: sudo make install)" >&2
+	echo "install.sh must run as root (make install runs it with sudo)" >&2
 	exit 1
 fi
 %[10]sfor daemon in %[2]s; do

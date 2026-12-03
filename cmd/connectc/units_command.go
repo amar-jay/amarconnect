@@ -14,7 +14,7 @@ func unitsCommand() *cli.Command {
 		Usage: "Generate systemd units and an install script from the [systemd] table",
 		Description: "Writes " + unitsDir + "/ with one unit for connectd and one per daemon listed under " +
 			"[systemd.units], a deployment copy of project.toml with sockets under /run, and install.sh. " +
-			"Run install.sh as root, for example with `sudo make install`.",
+			"Run install.sh as root, for example through `make install`.",
 		Flags: []cli.Flag{
 			&cli.StringFlag{Name: "config", Value: "project.toml", Usage: "Path to project configuration", TakesFile: true},
 		},

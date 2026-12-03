@@ -43,9 +43,9 @@ connectd:
 		$(GO) build -o "$(BIN_DIR)/connectd" $(AMARCONNECT)/cmd/connectd; \
 	fi
 
-# Builds as the current user, then elevates only to install files and units.
-install: build connectd
-	@test -f deploy/systemd/install.sh || { echo "deploy/systemd/install.sh is missing; run make units" >&2; exit 1; }
+# Regenerates the units so install.sh matches project.toml, builds as the
+# current user, then elevates only to install files and units.
+install: units build connectd
 	$(SUDO) sh deploy/systemd/install.sh "$(abspath $(BIN_DIR))"
 
 # Cross-compiles the daemons and connectd for the robot and packs them with

@@ -186,13 +186,14 @@ lower ports.
 From the project directory:
 
 ```sh
-connectc units      # or: make units
 make validate
 sudo -v && make install
 ```
 
-`make install` builds as you, then runs `deploy/systemd/install.sh` with
-`sudo`. The script creates the `amarconnect` group and any missing service
+`make install` regenerates `deploy/systemd/` from `project.toml`, so the
+installer always matches the current configuration. It builds as you, then
+runs `deploy/systemd/install.sh` with `sudo`. Run `connectc units` (or
+`make units`) on its own to review the generated files first. The script creates the `amarconnect` group and any missing service
 users, the device groups that the project's udev rules assign, and installs
 the rules, the binaries, the deployment `project.toml`, and the units. It then
 reloads systemd. It checks every requirement before it changes anything: a
