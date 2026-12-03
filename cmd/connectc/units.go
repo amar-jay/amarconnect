@@ -136,7 +136,7 @@ func planUnits(configPath string) (unitPlan, error) {
 		return unitPlan{}, err
 	}
 	if cfg.Systemd == nil {
-		return unitPlan{}, fmt.Errorf("%s has no [systemd] table", configPath)
+		return unitPlan{}, missingSystemdError(configPath, cfg.Services)
 	}
 	system := *cfg.Systemd
 	if system.Prefix == "" {
@@ -240,6 +240,24 @@ func planUnits(configPath string) (unitPlan, error) {
 	}
 	plan.outputs[filepath.Join(plan.dir, "install.sh")] = renderInstall(system, units, plan.units)
 	return plan, nil
+}
+
+// missingSystemdError suggests a unit table for one of the project's daemons,
+// preferring a daemon that provides a configured service.
+func missingSystemdError(configPath string, services map[string]string) error {
+	example := "<daemon>"
+	daemons, _ := projectDaemons(filepath.Dir(configPath))
+	for _, daemon := range daemons {
+		if services[strings.TrimSuffix(daemon, "d")] != "" {
+			example = daemon
+			break
+		}
+		if example == "<daemon>" {
+			example = daemon
+		}
+	}
+	return fmt.Errorf("%s has no [systemd] table; add [systemd.units.%s] and one such table for each other daemon "+
+		"that should run as a service (see docs/systemd.md)", filepath.Base(configPath), example)
 }
 
 func checkUnit(name string, settings projectconfig.SystemdUnit, daemons []string, services map[string]string) (daemonUnit, []string, error) {

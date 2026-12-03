@@ -12,6 +12,9 @@ DAEMONS := $(sort $(patsubst %/main.go,%,$(wildcard *d/main.go)))
 
 .PHONY: build bindings validate units install
 build:
+	@if [ -n "$(SCHEMAS)" ] && [ ! -d gen ]; then \
+		echo "Bindings for schema/*.fbs have not been generated; run make bindings first" >&2; exit 1; \
+	fi
 	@set -e; for daemon in $(DAEMONS); do \
 		mkdir -p "$(BIN_DIR)"; \
 		$(GO) build -o "$(BIN_DIR)/$$daemon" "./$$daemon"; \
