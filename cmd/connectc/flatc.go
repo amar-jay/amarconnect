@@ -122,7 +122,7 @@ func writeGeneratedFiles(outputs map[string][]byte) error {
 	for _, path := range paths {
 		data := outputs[path]
 		headerEnd := bytes.IndexByte(data, '\n')
-		if headerEnd < 0 || !bytes.HasPrefix(data, []byte("// Code generated ")) {
+		if headerEnd < 0 || (!bytes.HasPrefix(data, []byte("// Code generated ")) && !bytes.HasPrefix(data, []byte("# Code generated "))) {
 			return fmt.Errorf("generated output %s is missing its generated-file header", path)
 		}
 		header := data[:headerEnd+1]

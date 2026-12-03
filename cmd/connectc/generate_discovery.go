@@ -45,11 +45,32 @@ func discover(ctx context.Context, dir, flatc string) ([]target, bool, error) {
 	if err != nil {
 		return nil, false, err
 	}
-	entries, err := os.ReadDir(dir)
+	daemons, err := projectDaemons(dir)
 	if err != nil {
 		return nil, false, err
 	}
 	var targets []target
+	for _, daemon := range daemons {
+		t := target{Directory: daemon, Package: "main"}
+		for _, binding := range bindings {
+			b := binding
+			b.Import = module + "/gen/" + b.Import
+			b.Handler = b.Service != "" && daemon == b.Service+"d"
+			t.Bindings = append(t.Bindings, b)
+		}
+		targets = append(targets, t)
+	}
+	return targets, true, nil
+}
+
+// projectDaemons lists direct child directories ending in "d" whose main.go
+// declares package main, in directory order.
+func projectDaemons(dir string) ([]string, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	var daemons []string
 	for _, entry := range entries {
 		if !entry.IsDir() || !strings.HasSuffix(entry.Name(), "d") {
 			continue
@@ -59,21 +80,13 @@ func discover(ctx context.Context, dir, flatc string) ([]target, bool, error) {
 			continue
 		}
 		if err != nil {
-			return nil, false, err
+			return nil, err
 		}
-		if file.Name.Name != "main" {
-			continue
+		if file.Name.Name == "main" {
+			daemons = append(daemons, entry.Name())
 		}
-		t := target{Directory: entry.Name(), Package: "main"}
-		for _, binding := range bindings {
-			b := binding
-			b.Import = module + "/gen/" + b.Import
-			b.Handler = b.Service != "" && entry.Name() == b.Service+"d"
-			t.Bindings = append(t.Bindings, b)
-		}
-		targets = append(targets, t)
 	}
-	return targets, true, nil
+	return daemons, nil
 }
 
 func discoverSchemaBindings(ctx context.Context, dir, flatc string) (bindings []binding, returnErr error) {

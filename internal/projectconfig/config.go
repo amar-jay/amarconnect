@@ -16,6 +16,26 @@ type PeerAlias struct {
 	Name string `toml:"name"`
 }
 
+// Systemd describes how connectc generates units for deployment. The broker
+// ignores it.
+type Systemd struct {
+	Prefix   string                 `toml:"prefix"`
+	Connectd string                 `toml:"connectd"`
+	Units    map[string]SystemdUnit `toml:"units"`
+}
+
+// SystemdUnit describes one daemon's unit and the privileges it receives.
+type SystemdUnit struct {
+	Services      []string `toml:"services"`
+	Args          []string `toml:"args"`
+	User          string   `toml:"user"`
+	Root          bool     `toml:"root"`
+	Groups        []string `toml:"groups"`
+	Capabilities  []string `toml:"capabilities"`
+	WritablePaths []string `toml:"writable_paths"`
+	Restart       string   `toml:"restart"`
+}
+
 type Config struct {
 	amarconnect.ProjectSockets
 	LocalSocket    string               `toml:"local_socket"`
@@ -23,6 +43,7 @@ type Config struct {
 	TopicAliases   map[string]PeerAlias `toml:"topic_aliases"`
 	Network        *peers.Config        `toml:"network"`
 	Codegen        map[string]any       `toml:"codegen"`
+	Systemd        *Systemd             `toml:"systemd"`
 	PubSub         struct {
 		PublishRate    int `toml:"publish_rate"`
 		FanoutRate     int `toml:"fanout_rate"`

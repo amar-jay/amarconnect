@@ -5,11 +5,12 @@ FLATC ?= flatc
 BIN_DIR ?= bin
 CONNECTC ?= connectc
 CONFIG ?= project.toml
+SUDO ?= sudo
 SCHEMAS := $(sort $(wildcard schema/*.fbs))
 
 DAEMONS := $(sort $(patsubst %/main.go,%,$(wildcard *d/main.go)))
 
-.PHONY: build bindings validate
+.PHONY: build bindings validate units install
 build:
 	@set -e; for daemon in $(DAEMONS); do \
 		mkdir -p "$(BIN_DIR)"; \
@@ -18,6 +19,14 @@ build:
 
 validate:
 	BIN_DIR="$(BIN_DIR)" $(CONNECTC) validate --config "$(CONFIG)"
+
+units:
+	$(CONNECTC) units --config "$(CONFIG)"
+
+# Builds as the current user, then elevates only to install files and units.
+install: build
+	@test -f deploy/systemd/install.sh || { echo "deploy/systemd/install.sh is missing; run make units" >&2; exit 1; }
+	$(SUDO) sh deploy/systemd/install.sh "$(abspath $(BIN_DIR))"
 
 bindings:
 	@set -eu; test -n "$(SCHEMAS)" || { echo "No FlatBuffers schemas found in schema/" >&2; exit 1; }; \

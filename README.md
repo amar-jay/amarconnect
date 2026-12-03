@@ -71,15 +71,9 @@ Commands use `log/slog` with the standard text handler at INFO level, writing to
 stderr. The shared CLI runner initializes logging; command code uses `slog.Info`,
 `slog.Warn`, and `slog.Error` with structured attributes.
 
-For a systemd service, set these options under `[Service]`:
-
-```ini
-StandardOutput=journal
-StandardError=journal
-SyslogIdentifier=connectd
-```
-
-Read logs with `journalctl -u connectd.service -f`. The text handler's level and
+Run `connectc units` to generate systemd units for `connectd` and a
+project's daemons, including the groups or capabilities each one needs. See
+[Run a project under systemd](docs/systemd.md). Read logs with `journalctl -u connectd.service -f`. The text handler's level and
 attributes appear in the journal message; they are not native journal fields or
 priorities.
 

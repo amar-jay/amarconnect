@@ -113,6 +113,7 @@ func generatedBindings(ctx context.Context, path string, required, allowEmpty bo
 		Socket         string
 		Services       map[string]string
 		PubSub         map[string]int
+		Systemd        map[string]any `toml:"systemd"`
 		Codegen        struct{ Targets []target }
 	}
 	f, err := os.Open(path)

@@ -11,6 +11,7 @@ func newCommand() *cli.Command {
 			addCommand(),
 			validateCommand(),
 			generateCommand(),
+			unitsCommand(),
 			certsCommand(),
 			makefileCommand(),
 		},
