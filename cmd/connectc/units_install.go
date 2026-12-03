@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-func renderInstall(system projectconfig.Systemd, units []daemonUnit, unitNames []string) []byte {
+func renderInstall(system projectconfig.Systemd, units []daemonUnit, unitNames []string, needsFull bool) []byte {
 	var daemons, users, groups []string
 	users = append(users, serviceUser(brokerUnit))
 	for _, unit := range units {
@@ -50,6 +50,15 @@ func renderInstall(system projectconfig.Systemd, units []daemonUnit, unitNames [
 		services[i] = name + ".service"
 	}
 	list := func(values []string) string { return strings.Join(values, " ") }
+	fullCheck := ""
+	if needsFull {
+		fullCheck = `if [ -x "$bin_dir/connectd" ] && ! "$bin_dir/connectd" --help 2>/dev/null | grep -q connectd-full; then
+	echo "$bin_dir/connectd is the lite broker, but project.toml uses QUIC or Tailcat;" \
+		"bundle connectd-full with CONNECTD_BIN=/path/to/connectd-full" >&2
+	exit 1
+fi
+`
+	}
 
 	var b strings.Builder
 	b.WriteString(unitsHeader)
@@ -132,7 +141,7 @@ fi
 		exit 1
 	fi
 done
-# Check everything before changing the system. A missing group is created only
+%[12]s# Check everything before changing the system. A missing group is created only
 # when one of the project's udev rules assigns it to a device.
 for group in %[3]s; do
 	if ! getent group "$group" >/dev/null &&
@@ -186,13 +195,17 @@ done
 for unit in %[7]s; do
 	install -m 0644 "%[6]s/$unit.service" "/etc/systemd/system/$unit.service"
 done
-if [ ! -x %[8]s ]; then
+# A bundle or make install provides connectd built from the project's
+# Amarconnect version, so the broker matches its daemons.
+if [ -x "$bin_dir/connectd" ]; then
+	install -D -m 0755 "$bin_dir/connectd" %[8]s
+elif [ ! -x %[8]s ]; then
 	echo "warning: %[8]s is missing; install connectd there before starting connectd.service" >&2
 fi
 systemctl daemon-reload
 echo "Installed. Start with: systemctl enable --now %[9]s"
 echo "After an upgrade, restart the changed units with systemctl restart."
-`, system.Prefix, list(daemons), list(groups), unitGroup, list(users), unitsDir, list(unitNames), system.Connectd, list(services), rootNotice.String(), deviceGrants.String())
+`, system.Prefix, list(daemons), list(groups), unitGroup, list(users), unitsDir, list(unitNames), system.Connectd, list(services), rootNotice.String(), deviceGrants.String(), fullCheck)
 	return []byte(b.String())
 }
 

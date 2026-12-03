@@ -14,7 +14,7 @@ get no unit, so command-line tools such as `philosopherd` stay out of it.
 ```toml
 [systemd]
 prefix = "/opt/amarconnect"            # default; binaries go in prefix/bin
-connectd = "/usr/local/bin/connectd"   # default; use connectd-full for QUIC or Tailcat
+connectd = "/usr/local/bin/connectd"   # default; where install.sh puts the broker
 
 [systemd.units.waiterd]                # defaults are enough for this daemon
 
@@ -196,10 +196,20 @@ sudo -v && make install
 users, the device groups that the project's udev rules assign, and installs
 the rules, the binaries, the deployment `project.toml`, and the units. It then
 reloads systemd. It checks every requirement before it changes anything: a
-group that neither exists nor comes from a project udev rule stops the install. It does not install `connectd` itself; put that binary at the
-configured `connectd` path. It also does not copy network credentials. Use
-absolute paths for them on the device, or install them under the prefix.
-`connectc units` warns about relative credential paths.
+group that neither exists nor comes from a project udev rule stops the
+install.
+
+`make install` also builds `connectd` from the project's Amarconnect version
+and installs it at the configured `connectd` path, so the broker matches the
+daemons. Projects that use QUIC or Tailcat need `connectd-full`, which lives in
+a separate Go module. Build it once and pass it with
+`make install CONNECTD_BIN=/path/to/connectd-full`. `connectc units` warns when
+a project needs it, and `install.sh` refuses to install the lite broker for
+such a project.
+
+The script does not copy network credentials. Use absolute paths for them on
+the device, or install them under the prefix. `connectc units` warns about
+relative credential paths.
 
 Start the services:
 
@@ -210,6 +220,27 @@ sudo systemctl enable --now connectd.service waiterd.service
 Commit `deploy/systemd/` with the project. `make validate` reports units that
 are missing, edited by hand, or left over from a removed daemon, and
 `connectc units` regenerates or removes them.
+
+## Ship to a robot
+
+`make install` builds and installs on the same machine. To deploy to a robot,
+build a bundle on your workstation instead. The robot then needs no Go
+toolchain, `flatc`, or project checkout:
+
+```sh
+make bundle GOARCH=arm64              # 64-bit Raspberry Pi OS
+make bundle GOARCH=arm GOARM=7        # 32-bit Raspberry Pi OS
+scp dist/robot-linux-arm64.tar.gz pi@robot:
+ssh pi@robot 'tar -xzf robot-linux-arm64.tar.gz && sudo sh robot-linux-arm64/deploy/systemd/install.sh'
+```
+
+`make bundle` regenerates the units, cross-compiles every daemon and
+`connectd` as static binaries, and packs them with `deploy/` into
+`dist/<project>-linux-<arch>.tar.gz`. `GOARCH` defaults to the
+workstation's architecture. Add `CONNECTD_BIN=/path/to/connectd-full`, built
+for the robot's architecture, for projects that use QUIC or Tailcat. The
+install script runs the same checks on the robot as it does locally, and
+device groups are resolved against the robot's own hardware.
 
 ## Try it with the Dining Philosophers
 

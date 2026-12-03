@@ -78,7 +78,7 @@ func initProject(ctx context.Context, dir, module, checkout, templateName string
 
 	files := []projectFile{
 		{name: "Makefile", content: []byte(makefile)},
-		{name: ".gitignore", content: []byte("/bin/\n")},
+		{name: ".gitignore", content: []byte("/bin/\n/dist/\n")},
 	}
 	err = fs.WalkDir(projectTemplates, template.directory, func(source string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {

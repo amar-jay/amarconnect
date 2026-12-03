@@ -162,6 +162,11 @@ func planUnits(configPath string) (unitPlan, error) {
 		}
 	}
 	plan.warnings = append(plan.warnings, credentialWarnings(cfg, system.Prefix)...)
+	needsFull := needsFullBroker(cfg)
+	if needsFull {
+		plan.warnings = append(plan.warnings, "network settings use QUIC or Tailcat, which need connectd-full; "+
+			"bundle or install it with CONNECTD_BIN=/path/to/connectd-full")
+	}
 
 	deployed, err := deployedConfig(configPath, cfg, servedBy)
 	if err != nil {
@@ -199,7 +204,7 @@ func planUnits(configPath string) (unitPlan, error) {
 		plan.units = append(plan.units, unit.name)
 		plan.outputs[filepath.Join(plan.dir, unit.name+".service")] = renderUnit(spec)
 	}
-	plan.outputs[filepath.Join(plan.dir, "install.sh")] = renderInstall(system, units, plan.units)
+	plan.outputs[filepath.Join(plan.dir, "install.sh")] = renderInstall(system, units, plan.units, needsFull)
 	return plan, nil
 }
 
@@ -383,6 +388,23 @@ func deployedConfig(path string, cfg projectconfig.Config, servedBy map[string]s
 		return nil, err
 	}
 	return append([]byte(unitsHeader+"# Deployment copy of project.toml with sockets under /run.\n\n"), encoded...), nil
+}
+
+// needsFullBroker reports whether the network settings use transports that
+// only connectd-full provides.
+func needsFullBroker(cfg projectconfig.Config) bool {
+	if cfg.Network == nil {
+		return false
+	}
+	if cfg.Network.QUICListen != "" || cfg.Network.UsesTailcat() {
+		return true
+	}
+	for _, peer := range cfg.Network.Peers {
+		if peer.QUICAddress != "" {
+			return true
+		}
+	}
+	return false
 }
 
 func credentialWarnings(cfg projectconfig.Config, prefix string) []string {
