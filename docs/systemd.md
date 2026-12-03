@@ -193,7 +193,9 @@ sudo -v && make install
 `make install` regenerates `deploy/systemd/` from `project.toml`, so the
 installer always matches the current configuration. It builds as you, then
 runs `deploy/systemd/install.sh` with `sudo`. Run `connectc units` (or
-`make units`) on its own to review the generated files first. The script creates the `amarconnect` group and any missing service
+`make units`) on its own to review the generated files first.
+
+The script creates the `amarconnect` group and any missing service
 users, the device groups that the project's udev rules assign, and installs
 the rules, the binaries, the deployment `project.toml`, and the units. It then
 reloads systemd. It checks every requirement before it changes anything: a
@@ -217,6 +219,37 @@ Start the services:
 ```sh
 sudo systemctl enable --now connectd.service waiterd.service
 ```
+
+## Upgrade and uninstall
+
+Run `make install`, or the bundle's `install.sh`, again to upgrade. The script
+records what it installs in `<prefix>/install-manifest` and compares each file
+with the installed copy:
+
+- It writes only files whose contents changed, then restarts the units they
+  affect: a daemon's binary, unit file or device drop-in restarts that daemon,
+  a new `connectd` restarts the broker, and a changed `project.toml` restarts
+  every unit. It uses `systemctl try-restart`, so stopped units stay stopped.
+  Daemons keep running while the broker restarts.
+- It stops, disables and removes units, binaries, and udev and polkit rules
+  that an earlier install added and the project no longer has.
+- Without a bundled `connectd`, it keeps the one an earlier install added.
+
+The first install with this script does not know about files from an older
+install script. Remove a unit you dropped before that by hand.
+
+To remove the project, run the copy of `uninstall.sh` that `install.sh`
+places under the prefix:
+
+```sh
+sudo sh /opt/amarconnect/uninstall.sh
+```
+
+It stops and disables the units and removes every file in the manifest. It
+removes the prefix only when nothing else is left there, such as network
+credentials. It leaves the service users and groups, because files and udev
+rules may still refer to them, and prints the `userdel` and `groupdel`
+commands for the accounts `install.sh` created.
 
 Commit `deploy/systemd/` with the project. `make validate` reports units that
 are missing, edited by hand, or left over from a removed daemon, and

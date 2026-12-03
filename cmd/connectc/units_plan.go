@@ -205,6 +205,7 @@ func planUnits(configPath string) (unitPlan, error) {
 		plan.outputs[filepath.Join(plan.dir, unit.name+".service")] = renderUnit(spec)
 	}
 	plan.outputs[filepath.Join(plan.dir, "install.sh")] = renderInstall(system, units, plan.units, needsFull)
+	plan.outputs[filepath.Join(plan.dir, "uninstall.sh")] = renderUninstall(system)
 	return plan, nil
 }
 
