@@ -299,9 +299,12 @@ func checkUnit(name string, settings projectconfig.SystemdUnit, daemons []string
 			warnings = append(warnings, fmt.Sprintf("%s requests CAP_SYS_ADMIN, which grants nearly full root access", name))
 		}
 	}
-	for i, device := range settings.Devices {
-		if !devicePath.MatchString(device) || filepath.Clean(device) != device || slices.Contains(settings.Devices[:i], device) {
-			return daemonUnit{}, nil, fmt.Errorf("devices entry %q must be a distinct clean path under /dev/", device)
+	for device, access := range settings.Devices {
+		if !devicePath.MatchString(device) || filepath.Clean(device) != device {
+			return daemonUnit{}, nil, fmt.Errorf("device %q must be a clean path under /dev/", device)
+		}
+		if access != "r" && access != "w" && access != "rw" {
+			return daemonUnit{}, nil, fmt.Errorf(`device %q needs access "r", "w", or "rw"`, device)
 		}
 	}
 	if settings.ForceRoot && len(settings.Devices) != 0 {
@@ -561,8 +564,13 @@ func renderInstall(system projectconfig.Systemd, units []daemonUnit, unitNames [
 			continue
 		}
 		deviceGrants.WriteString("grant_devices " + unit.name)
-		for _, device := range unit.settings.Devices {
-			deviceGrants.WriteString(" " + shellQuote(device))
+		devices := make([]string, 0, len(unit.settings.Devices))
+		for device := range unit.settings.Devices {
+			devices = append(devices, device)
+		}
+		sort.Strings(devices)
+		for _, device := range devices {
+			deviceGrants.WriteString(" " + shellQuote(device) + " " + unit.settings.Devices[device])
 		}
 		deviceGrants.WriteString("\n")
 	}
@@ -581,11 +589,13 @@ cd "$(dirname "$0")/../.."
 bin_dir=${1:-bin}
 prefix=%[1]s
 
-# grant_devices UNIT DEVICE... gives UNIT the groups that own its devices on
-# this host through a drop-in, so the generated unit is the same everywhere.
-# The drop-in records each device's group. A device that is unplugged during a
-# later install keeps its recorded group, so reinstalling never revokes access
-# that the configuration still asks for.
+# grant_devices UNIT [DEVICE ACCESS]... gives UNIT what it needs to open each
+# device with ACCESS (r, w, or rw) on this host. A device that everyone can
+# access needs nothing. Otherwise a group other than root must have the access;
+# the unit gets that group through a drop-in, so the generated unit is the same
+# everywhere. The drop-in records each device's group ("-" for none). A device
+# unplugged during a later install keeps its record, so reinstalling never
+# revokes access that the configuration still asks for.
 grant_devices() {
 	unit=$1
 	shift
@@ -593,28 +603,37 @@ grant_devices() {
 	conf=$dropin/50-amarconnect-devices.conf
 	granted=
 	records=
-	for device in "$@"; do
+	while [ $# -gt 0 ]; do
+		device=$1
+		access=$2
+		shift 2
+		case $access in
+		r) need=4 what=read ;;
+		w) need=2 what=write ;;
+		*) need=6 what="read and write" ;;
+		esac
 		if [ -e "$device" ]; then
 			group=$(stat -L -c %%G "$device")
 			mode=0$(stat -L -c %%a "$device")
-			if [ $((mode & 6)) -eq 6 ]; then
-				continue
-			fi
-			if [ "$group" = root ] || [ $(((mode >> 3) & 6)) -eq 0 ]; then
-				echo "$unit: $device is accessible only to root; add a udev rule in deploy/udev that assigns it a group" >&2
+			if [ $((mode & need)) -eq "$need" ]; then
+				group=-
+			elif [ "$group" = root ] || [ $(((mode >> 3) & need)) -ne "$need" ]; then
+				echo "$unit: $device does not allow $what access to everyone or to a group other than root;" \
+					"add a udev rule in deploy/udev that assigns it a group" >&2
 				exit 1
 			fi
 		else
 			group=$(awk -v device="$device" '$1 == "#" && $2 == "device" && $3 == device { print $5 }' "$conf" 2>/dev/null)
 			if [ -z "$group" ]; then
-				echo "warning: $unit: $device is not present and has no recorded group, so none was granted; connect it and run install.sh again" >&2
+				echo "warning: $unit: $device is not present and has no record from an earlier install;" \
+					"connect it and run install.sh again" >&2
 				continue
 			fi
-			echo "$unit: $device is not present; keeping its recorded group $group" >&2
+			echo "$unit: $device is not present; keeping its recorded access" >&2
 		fi
 		records="$records# device $device group $group
 "
-		case " $granted " in
+		case " $granted - " in
 		*" $group "*) ;;
 		*) granted="$granted $group" ;;
 		esac
@@ -624,6 +643,9 @@ grant_devices() {
 		printf '# Written by install.sh from devices in project.toml.\n%%s[Service]\nSupplementaryGroups=%%s\n' \
 			"$records" "${granted# }" >"$conf"
 		echo "$unit: granted device group(s):$granted"
+	elif [ -n "$records" ]; then
+		install -d -m 0755 "$dropin"
+		printf '# Written by install.sh from devices in project.toml.\n%%s' "$records" >"$conf"
 	else
 		rm -f "$conf"
 	fi

@@ -27,15 +27,15 @@ type Systemd struct {
 
 // SystemdUnit describes one daemon's unit and the privileges it receives.
 type SystemdUnit struct {
-	Services      []string `toml:"services"`
-	Args          []string `toml:"args"`
-	User          string   `toml:"user"`
-	ForceRoot     bool     `toml:"force_root"`
-	Groups        []string `toml:"groups"`
-	Devices       []string `toml:"devices"`
-	Capabilities  []string `toml:"capabilities"`
-	WritablePaths []string `toml:"writable_paths"`
-	Restart       string   `toml:"restart"`
+	Services      []string          `toml:"services"`
+	Args          []string          `toml:"args"`
+	User          string            `toml:"user"`
+	ForceRoot     bool              `toml:"force_root"`
+	Groups        []string          `toml:"groups"`
+	Devices       map[string]string `toml:"devices"` // path to "r", "w", or "rw"
+	Capabilities  []string          `toml:"capabilities"`
+	WritablePaths []string          `toml:"writable_paths"`
+	Restart       string            `toml:"restart"`
 }
 
 type Config struct {

@@ -23,7 +23,7 @@ args = ["serve"]
 capabilities = ["CAP_NET_ADMIN"]       # change Wi-Fi settings without root
 
 [systemd.units.gpsd]
-devices = ["/dev/serial/by-id/usb-u-blox_GNSS-if00"]   # the serial GPS receiver
+devices = { "/dev/serial/by-id/usb-u-blox_GNSS-if00" = "rw" }   # the serial GPS receiver
 ```
 
 Each unit accepts these settings:
@@ -33,7 +33,7 @@ Each unit accepts these settings:
 | `args` | none | Arguments after the binary, such as a `serve` subcommand. |
 | `services` | `<daemon minus d>` if listed in `[services]` | Services whose sockets this daemon creates. |
 | `user` | `amarconnect-<daemon>` | Account the daemon runs as. `install.sh` creates it if missing. |
-| `devices` | none | Device files the daemon opens. `install.sh` grants their groups on the robot. |
+| `devices` | none | Device files the daemon opens, each with `"r"`, `"w"`, or `"rw"` access. `install.sh` grants what that access needs on the robot. |
 | `groups` | none | Extra groups for access that is not a device file, such as `netdev` or `bluetooth`. |
 | `capabilities` | none | Linux capabilities granted to a non-root user, such as `CAP_NET_ADMIN`. |
 | `force_root` | `false` | Run as root. With `capabilities`, root is limited to those capabilities. |
@@ -98,10 +98,10 @@ Common needs:
 
 | Need | Grant |
 |---|---|
-| Serial GPS or USB IMU | `devices = ["/dev/serial/by-id/..."]` |
-| Camera (V4L2) | `devices = ["/dev/video0"]` |
-| I²C or SPI sensor | `devices = ["/dev/i2c-1"]` or `["/dev/spidev0.0"]`, with a udev rule where the device is root-only |
-| Input-event sensor | `devices = ["/dev/input/by-id/..."]` |
+| Serial GPS or USB IMU | `devices = { "/dev/serial/by-id/..." = "rw" }` |
+| Camera (V4L2) | `devices = { "/dev/video0" = "rw" }` |
+| I²C or SPI sensor | `devices = { "/dev/i2c-1" = "rw" }` or `{ "/dev/spidev0.0" = "rw" }`, with a udev rule where the device is root-only |
+| Input-event sensor | `devices = { "/dev/input/by-id/..." = "r" }` |
 | Wi-Fi through NetworkManager | polkit rule |
 | Wi-Fi through `wpa_supplicant` | `groups = ["netdev"]` |
 | Wi-Fi or CAN interface changes | `capabilities = ["CAP_NET_ADMIN"]` |
@@ -121,15 +121,28 @@ families alone. Use `writable_paths` when a daemon must write, for example,
 
 ## Devices
 
+Each device states the access the daemon needs:
+
+| Access | Meaning |
+|---|---|
+| `"r"` | Read only, such as a sensor the daemon only reads. |
+| `"w"` | Write only, such as an LED or a trigger. |
+| `"rw"` | Read and write. Most devices need this, including serial ports, I²C and SPI buses, and cameras, because the daemon sends commands or configures them. |
+
+```toml
+[systemd.units.imud]
+devices = { "/dev/i2c-1" = "rw", "/dev/iio:device0" = "r" }
+```
+
 `install.sh` runs on the robot, so it sees the robot's actual device
-permissions. After it applies the project's udev rules, it checks each entry in
-`devices`:
+permissions. After it applies the project's udev rules, it checks each device
+for its access:
 
 | Device | Result |
 |---|---|
-| Owned by a group with access | The group is granted. |
-| Open to everyone | Nothing to grant. |
-| Accessible only to root | The install stops. Add a udev rule in `deploy/udev` that assigns a group. |
+| Everyone has the access | Nothing to grant. |
+| A group other than `root` has the access | The group is granted. |
+| Otherwise | The install stops. Add a udev rule in `deploy/udev` that assigns a group with that access. |
 | Not present, granted by an earlier install | Its recorded group is kept. |
 | Not present, never seen | A warning. Connect it and run `install.sh` again. |
 
