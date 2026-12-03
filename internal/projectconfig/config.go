@@ -1,6 +1,7 @@
 package projectconfig
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -29,8 +30,9 @@ type SystemdUnit struct {
 	Services      []string `toml:"services"`
 	Args          []string `toml:"args"`
 	User          string   `toml:"user"`
-	Root          bool     `toml:"root"`
+	ForceRoot     bool     `toml:"force_root"`
 	Groups        []string `toml:"groups"`
+	Devices       []string `toml:"devices"`
 	Capabilities  []string `toml:"capabilities"`
 	WritablePaths []string `toml:"writable_paths"`
 	Restart       string   `toml:"restart"`
@@ -68,6 +70,14 @@ func Load(path string) (Config, error) {
 	}
 	defer f.Close()
 	if err := toml.NewDecoder(f).DisallowUnknownFields().Decode(&cfg); err != nil {
+		var unknown *toml.StrictMissingError
+		if errors.As(err, &unknown) {
+			keys := make([]string, len(unknown.Errors))
+			for i, keyErr := range unknown.Errors {
+				keys[i] = strings.Join(keyErr.Key(), ".")
+			}
+			return cfg, fmt.Errorf("config %q: unknown settings: %s", path, strings.Join(keys, ", "))
+		}
 		return cfg, fmt.Errorf("decode config %q: %w", path, err)
 	}
 	if err := cfg.ProjectSockets.Validate(); err != nil {

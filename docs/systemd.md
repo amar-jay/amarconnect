@@ -23,7 +23,7 @@ args = ["serve"]
 capabilities = ["CAP_NET_ADMIN"]       # change Wi-Fi settings without root
 
 [systemd.units.gpsd]
-groups = ["dialout"]                   # read the serial GPS receiver
+devices = ["/dev/serial/by-id/usb-u-blox_GNSS-if00"]   # the serial GPS receiver
 ```
 
 Each unit accepts these settings:
@@ -33,9 +33,10 @@ Each unit accepts these settings:
 | `args` | none | Arguments after the binary, such as a `serve` subcommand. |
 | `services` | `<daemon minus d>` if listed in `[services]` | Services whose sockets this daemon creates. |
 | `user` | `amarconnect-<daemon>` | Account the daemon runs as. `install.sh` creates it if missing. |
-| `groups` | none | Extra groups for device access, such as `dialout`, `video`, `i2c`, or `gpio`. |
+| `devices` | none | Device files the daemon opens. `install.sh` grants their groups on the robot. |
+| `groups` | none | Extra groups for access that is not a device file, such as `netdev` or `bluetooth`. |
 | `capabilities` | none | Linux capabilities granted to a non-root user, such as `CAP_NET_ADMIN`. |
-| `root` | `false` | Run as root. With `capabilities`, root is limited to those capabilities. |
+| `force_root` | `false` | Run as root. With `capabilities`, root is limited to those capabilities. |
 | `writable_paths` | none | Paths the daemon can write despite the read-only system view. |
 | `restart` | `on-failure` | systemd `Restart=` policy. |
 
@@ -52,13 +53,17 @@ from stopping another or replacing its socket to intercept its calls.
 
 A daemon never needs `sudo`. Grant the narrowest privilege that works:
 
-1. **Device access:** add the device's group, for example `dialout` for serial
-   ports or `video` for cameras.
+1. **Device access:** list the device in `devices`. Group names differ
+   between distributions, so `install.sh` looks up each device's group on the
+   robot and grants it. See [Devices](#devices).
 2. **A specific kernel privilege:** add the capability. The unit grants it to
    the unprivileged user and drops every other capability.
-3. **Root:** set `root = true` when the first two are not enough, such as for
-   a vendor tool that only runs as root. Add `capabilities` to limit what root
-   can do. `connectc` warns about root units and `CAP_SYS_ADMIN`.
+3. **Root:** set `force_root = true` when the first two are not enough, such
+   as for a vendor tool that only runs as root. Add `capabilities` to limit what
+   root can do. A bug in a root service can affect the whole device, so
+   `connectc units`, `make validate`, the generated unit file, and `install.sh`
+   all say which services run as root. `connectc` also warns about
+   `CAP_SYS_ADMIN`.
 
 Some access is granted by the system rather than the unit. Put those rules in
 the project and `install.sh` installs them:
@@ -93,10 +98,10 @@ Common needs:
 
 | Need | Grant |
 |---|---|
-| Serial GPS or USB IMU | `groups = ["dialout"]` |
-| Camera (V4L2) | `groups = ["video"]` |
-| I²C or SPI sensor | `groups = ["i2c"]` or `["spi"]`, with a udev rule where the distribution has no such group |
-| Input-event sensor | `groups = ["input"]` |
+| Serial GPS or USB IMU | `devices = ["/dev/serial/by-id/..."]` |
+| Camera (V4L2) | `devices = ["/dev/video0"]` |
+| I²C or SPI sensor | `devices = ["/dev/i2c-1"]` or `["/dev/spidev0.0"]`, with a udev rule where the device is root-only |
+| Input-event sensor | `devices = ["/dev/input/by-id/..."]` |
 | Wi-Fi through NetworkManager | polkit rule |
 | Wi-Fi through `wpa_supplicant` | `groups = ["netdev"]` |
 | Wi-Fi or CAN interface changes | `capabilities = ["CAP_NET_ADMIN"]` |
@@ -113,6 +118,34 @@ privilege escalation, and protected kernel modules, logs, and control groups.
 It leaves device files, `/sys`, realtime scheduling, the clock, and socket
 families alone. Use `writable_paths` when a daemon must write, for example,
 `/etc/wpa_supplicant`.
+
+## Devices
+
+`install.sh` runs on the robot, so it sees the robot's actual device
+permissions. After it applies the project's udev rules, it checks each entry in
+`devices`:
+
+| Device | Result |
+|---|---|
+| Owned by a group with access | The group is granted. |
+| Open to everyone | Nothing to grant. |
+| Accessible only to root | The install stops. Add a udev rule in `deploy/udev` that assigns a group. |
+| Not present, granted by an earlier install | Its recorded group is kept. |
+| Not present, never seen | A warning. Connect it and run `install.sh` again. |
+
+The granted groups go in a drop-in,
+`/etc/systemd/system/<daemon>.service.d/50-amarconnect-devices.conf`, so the
+generated unit stays the same on every robot. The drop-in records each
+device's group, so reinstalling while a device is unplugged keeps its access.
+Access ends only when you remove the device from `devices`. Removing all
+`devices` removes the drop-in on the next install. Restart the daemon after an
+install changes its groups. Unplugging a device while the daemon runs does not
+change its groups; udev gives the device the same group when it returns.
+
+Prefer stable names such as `/dev/serial/by-id/...` over `/dev/ttyUSB0`, whose
+number can change between boots. A device that was never present during an
+install has no recorded group; connect it and rerun `install.sh`. `force_root` units already open
+any device, so `connectc` rejects `devices` on them.
 
 ## Sockets on the device
 
