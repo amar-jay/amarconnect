@@ -67,9 +67,10 @@ with QUIC and embedded Tailcat.
 See [transport and schema generation](docs/transport.md) for wire details and
 [local messaging examples](docs/examples.md) for clients and service providers.
 
-Commands use `log/slog` with the standard text handler at INFO level, writing to
-stderr. The shared CLI runner initializes logging; command code uses `slog.Info`,
-`slog.Warn`, and `slog.Error` with structured attributes.
+Daemons use `log/slog` with the standard text handler at INFO level, writing to
+stderr. `connectc` uses concise console diagnostics with automatic terminal colors;
+use `NO_COLOR=1` for plain output. Command results go to stdout.
+See [CLI output](docs/examples.md#cli-output) for details.
 
 Run `connectc units` to generate systemd units for `connectd` and a
 project's daemons, including the groups or capabilities each one needs. See

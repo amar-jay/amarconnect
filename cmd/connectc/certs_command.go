@@ -36,8 +36,7 @@ func certsCommand() *cli.Command {
 					if err := openssl.CreateCA(ctx, out, cmd.Int("days")); err != nil {
 						return err
 					}
-					_, err := fmt.Fprintf(cmd.Writer, "Created persistent CA certificate and signing key in %s\n", out)
-					return err
+					return success(cmd, "Created persistent CA certificate and signing key in %s", out)
 				},
 			},
 			{
@@ -56,8 +55,7 @@ func certsCommand() *cli.Command {
 					if err := openssl.IssuePeerCertificates(ctx, caDir, out, cmd.Int("days"), identities); err != nil {
 						return err
 					}
-					_, err := fmt.Fprintf(cmd.Writer, "Issued %d peer certificate/key pairs in %s using CA %s\n", len(identities), out, caDir)
-					return err
+					return success(cmd, "Issued %d peer certificate/key pairs in %s using CA %s", len(identities), out, caDir)
 				},
 			},
 		},
@@ -67,8 +65,7 @@ func certsCommand() *cli.Command {
 			if err := openssl.CreatePeerCertificates(ctx, out, cmd.Int("days"), names); err != nil {
 				return err
 			}
-			_, err := fmt.Fprintf(cmd.Writer, "Created ca.pem and %d peer certificate/key pairs in %s\n", len(names), out)
-			return err
+			return success(cmd, "Created ca.pem and %d peer certificate/key pairs in %s", len(names), out)
 		},
 	}
 }

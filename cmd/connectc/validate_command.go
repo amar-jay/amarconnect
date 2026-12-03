@@ -20,7 +20,10 @@ func validateCommand() *cli.Command {
 			if cmd.String("config") == "" {
 				return fmt.Errorf("--config must not be empty")
 			}
-			return validateProject(ctx, cmd.String("config"), cmd.Writer, cmd.ErrWriter)
+			if err := validateProject(ctx, cmd.String("config")); err != nil {
+				return err
+			}
+			return success(cmd, "Project valid")
 		},
 	}
 }

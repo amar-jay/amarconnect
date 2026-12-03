@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"github.com/urfave/cli/v3"
+	"log/slog"
 	"os"
 )
 
@@ -26,7 +27,7 @@ func unitsCommand() *cli.Command {
 				return err
 			}
 			for _, warning := range plan.warnings {
-				fmt.Fprintln(cmd.ErrWriter, "warning: "+warning)
+				slog.Warn(warning)
 			}
 			if err := writeGeneratedFiles(plan.outputs); err != nil {
 				return err
@@ -40,8 +41,7 @@ func unitsCommand() *cli.Command {
 					return fmt.Errorf("remove stale %s: %w", path, err)
 				}
 			}
-			_, err = fmt.Fprintf(cmd.Writer, "Generated %d systemd units in %s\n", len(plan.units), unitsDir)
-			return err
+			return success(cmd, "Generated %d systemd units in %s", len(plan.units), plan.dir)
 		},
 	}
 }

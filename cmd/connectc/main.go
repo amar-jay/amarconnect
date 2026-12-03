@@ -8,5 +8,7 @@ import (
 )
 
 func main() {
-	os.Exit(cliapp.Run(newCommand(), os.Args))
+	cmd := newCommand()
+	cmd.Writer, cmd.ErrWriter = os.Stdout, os.Stderr
+	os.Exit(cliapp.RunWithLogger(cmd, os.Args, consoleLogger(cmd)))
 }

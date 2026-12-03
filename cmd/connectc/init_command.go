@@ -29,7 +29,10 @@ func initCommand() *cli.Command {
 			if dir == "" {
 				dir = "."
 			}
-			return initProject(ctx, dir, args.First(), cmd.String("amarconnect"), cmd.String("template"))
+			if err := initProject(ctx, dir, args.First(), cmd.String("amarconnect"), cmd.String("template")); err != nil {
+				return err
+			}
+			return success(cmd, "Created %s project in %s", cmd.String("template"), dir)
 		},
 	}
 }

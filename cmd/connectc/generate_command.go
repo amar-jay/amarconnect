@@ -15,7 +15,10 @@ func generateCommand() *cli.Command {
 			if cmd.Args().Len() != 0 {
 				return fmt.Errorf("generate takes no arguments")
 			}
-			return generate(ctx, cmd.String("config"), cmd.IsSet("config"))
+			if err := generate(ctx, cmd.String("config"), cmd.IsSet("config")); err != nil {
+				return err
+			}
+			return success(cmd, "Generated bindings for %s", cmd.String("config"))
 		},
 	}
 }

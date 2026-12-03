@@ -4,8 +4,8 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"io"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"sort"
@@ -14,7 +14,7 @@ import (
 	"github.com/amar-jay/amarconnect/internal/projectconfig"
 )
 
-func validateProject(ctx context.Context, configPath string, output, warnings io.Writer) error {
+func validateProject(ctx context.Context, configPath string) error {
 	absConfigPath, err := filepath.Abs(configPath)
 	if err != nil {
 		return err
@@ -25,7 +25,7 @@ func validateProject(ctx context.Context, configPath string, output, warnings io
 	if cfg, err := projectconfig.Load(absConfigPath); err != nil {
 		issues = append(issues, "project configuration: "+err.Error())
 	} else if cfg.Systemd != nil {
-		issues = append(issues, validateUnits(absConfigPath, projectDir, warnings)...)
+		issues = append(issues, validateUnits(absConfigPath, projectDir)...)
 	}
 
 	schemas, err := projectSchemas(projectDir)
@@ -75,8 +75,7 @@ func validateProject(ctx context.Context, configPath string, output, warnings io
 	if len(issues) != 0 {
 		return fmt.Errorf("project validation failed:\n  - %s", strings.Join(issues, "\n  - "))
 	}
-	_, err = fmt.Fprintln(output, "Project valid")
-	return err
+	return nil
 }
 
 // compareGenerated reports outputs that are missing, stale, or blocked by a
@@ -108,13 +107,13 @@ func compareGenerated(projectDir string, generated map[string][]byte, header, ki
 	return issues
 }
 
-func validateUnits(configPath, projectDir string, warnings io.Writer) []string {
+func validateUnits(configPath, projectDir string) []string {
 	plan, err := planUnits(configPath)
 	if err != nil {
 		return []string{"systemd units: " + err.Error()}
 	}
 	for _, warning := range plan.warnings {
-		fmt.Fprintln(warnings, "warning: "+warning)
+		slog.Warn(warning)
 	}
 	issues := compareGenerated(projectDir, plan.outputs, unitsHeader, "systemd file", "connectc units")
 	orphans, err := plan.orphans()
