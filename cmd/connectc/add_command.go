@@ -3,9 +3,8 @@ package main
 import (
 	"context"
 	"fmt"
+
 	"github.com/urfave/cli/v3"
-	"path/filepath"
-	"strings"
 )
 
 func addCommand() *cli.Command {
@@ -30,14 +29,11 @@ func addDaemonCommand() *cli.Command {
 			if cmd.Args().Len() != 1 {
 				return fmt.Errorf("usage: connectc add daemon [--dir PATH] NAME")
 			}
-			if err := addDaemon(cmd.String("dir"), cmd.Args().First()); err != nil {
+			daemonDir, err := addDaemon(cmd.String("dir"), cmd.Args().First())
+			if err != nil {
 				return err
 			}
-			name := cmd.Args().First()
-			if !strings.HasSuffix(name, "d") {
-				name += "d"
-			}
-			return success(cmd, "Created daemon in %s", filepath.Join(cmd.String("dir"), name))
+			return success(cmd, "Created daemon in %s", daemonDir)
 		},
 	}
 }

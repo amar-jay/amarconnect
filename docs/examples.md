@@ -195,23 +195,3 @@ Add `connect_state: "topic.name"` to a reply table to generate typed
 publish, latest-value, and watch helpers for that same payload. A target
 override can set `state_topic`. Daemons supply their snapshot and display
 callbacks. The generated helpers handle payload encoding and decoding.
-
-## CLI output
-
-`connectc` prints an `OK` summary when scaffolding, generating, validating, or
-creating certificates succeeds. Warnings and errors go to stderr through
-`log/slog`, without timestamps. Multi-line validation errors retain their list
-format. Failed commands return a nonzero exit status.
-
-Colors are enabled separately for stdout and stderr when each is a terminal.
-Pipes and redirected files receive plain text. Set `NO_COLOR=1`, use a dumb
-terminal to disable colors:
-
-```sh
-NO_COLOR=1 connectc validate
-NO_COLOR=1 connectc units
-connectc makefile > Makefile
-```
-
-`connectc makefile` writes only the Makefile to stdout so it can be redirected
-directly. Commands remain noninteractive for use in Makefiles and CI.

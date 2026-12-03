@@ -70,7 +70,7 @@ See [transport and schema generation](docs/transport.md) for wire details and
 Daemons use `log/slog` with the standard text handler at INFO level, writing to
 stderr. `connectc` uses concise console diagnostics with automatic terminal colors;
 use `NO_COLOR=1` for plain output. Command results go to stdout.
-See [CLI output](docs/examples.md#cli-output) for details.
+See [connectc](docs/connectc.md) for its commands and output.
 
 Run `connectc units` to generate systemd units for `connectd` and a
 project's daemons, including the groups or capabilities each one needs. See

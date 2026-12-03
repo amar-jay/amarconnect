@@ -60,9 +60,16 @@ evaluating them; do not assume a linked draft is a finalized standard.
   `internal/messaging`. Do not create `internal/<name>` just to wrap a binary.
 - Use `github.com/urfave/cli/v3` for CLI handling across executables. Shared
   process lifecycle code lives in `internal/cliapp`.
-- Use `log/slog` for application logs, writing to stderr for systemd-journald
-  capture. Keep command output on stdout. The current text handler does not map
-  attributes or severity to native journal fields.
+- Use `log/slog` for application logs, writing to stderr. Keep command output
+  on stdout.
+- Daemons use the standard text handler through `cliapp.Run` for
+  systemd-journald capture. The handler does not map attributes or severity to
+  native journal fields.
+- `connectc` is an interactive tool. It uses a console handler in
+  `cmd/connectc/output.go` through `cliapp.RunWithLogger`: no timestamps,
+  colors only on terminals, and none with `NO_COLOR` or `TERM=dumb`. Report
+  success with `success()` on stdout and warnings with `slog.Warn`. Do not
+  switch daemons to this handler.
 - Define wire messages in `api/message.fbs`. Run `make schema` with `flatc`
   to regenerate the Go bindings. Keep generated bindings in the repository.
 - Keep reusable public library APIs outside `internal/`.
