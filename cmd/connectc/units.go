@@ -3,11 +3,13 @@ package main
 import (
 	"context"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/amar-jay/amarconnect/internal/projectconfig"
@@ -152,6 +154,14 @@ func planUnits(configPath string) (unitPlan, error) {
 	if len(system.Units) == 0 {
 		return unitPlan{}, fmt.Errorf("[systemd] requires at least one [systemd.units.<daemon>] table")
 	}
+	if cfg.Network != nil {
+		if err := checkBrokerPort("network.listen", cfg.Network.Listen); err != nil {
+			return unitPlan{}, err
+		}
+		if err := checkBrokerPort("network.quic_listen", cfg.Network.QUICListen); err != nil {
+			return unitPlan{}, err
+		}
+	}
 
 	daemons, err := projectDaemons(projectDir)
 	if err != nil {
@@ -177,6 +187,12 @@ func planUnits(configPath string) (unitPlan, error) {
 			servedBy[service] = name
 		}
 		plan.warnings = append(plan.warnings, warnings...)
+		for _, other := range units {
+			if !unit.settings.Root && other.settings.User == unit.settings.User {
+				plan.warnings = append(plan.warnings, fmt.Sprintf("%s and %s share user %q and can replace each other's sockets",
+					other.name, unit.name, unit.settings.User))
+			}
+		}
 		units = append(units, unit)
 	}
 	for service := range cfg.Services {
@@ -199,7 +215,7 @@ func planUnits(configPath string) (unitPlan, error) {
 		description: "Amarconnect broker",
 		exec:        []string{system.Connectd, "--config", system.Prefix + "/project.toml"},
 		workDir:     system.Prefix,
-		user:        unitGroup,
+		user:        serviceUser(brokerUnit),
 		runtimeDir:  broker,
 		restart:     "on-failure",
 	})
@@ -242,7 +258,10 @@ func checkUnit(name string, settings projectconfig.SystemdUnit, daemons []string
 	case settings.Root:
 		warnings = append(warnings, fmt.Sprintf("%s runs as root; prefer groups or capabilities when they are enough", name))
 	case settings.User == "":
-		settings.User = unitGroup
+		settings.User = serviceUser(name)
+		if !accountName.MatchString(settings.User) {
+			return daemonUnit{}, nil, fmt.Errorf("default user %q is too long; set user", settings.User)
+		}
 	case !accountName.MatchString(settings.User):
 		return daemonUnit{}, nil, fmt.Errorf("invalid user %q", settings.User)
 	}
@@ -305,7 +324,27 @@ func checkPath(field, path string) error {
 	return nil
 }
 
+// checkBrokerPort rejects privileged ports, which the unprivileged broker
+// unit cannot bind.
+func checkBrokerPort(field, address string) error {
+	if address == "" {
+		return nil
+	}
+	_, port, err := net.SplitHostPort(address)
+	if err != nil {
+		return fmt.Errorf("%s %q: %w", field, address, err)
+	}
+	if number, err := strconv.Atoi(port); err == nil && number > 0 && number < 1024 {
+		return fmt.Errorf("%s uses port %d; the connectd unit runs without privileges, so use a port of 1024 or higher", field, number)
+	}
+	return nil
+}
+
 func runtimeDir(unit string) string { return "amarconnect-" + unit }
+
+// serviceUser names the account a unit runs as by default. Separate accounts
+// keep one service from killing another or replacing its socket.
+func serviceUser(unit string) string { return "amarconnect-" + unit }
 
 func serviceSocket(daemon, service string) string {
 	return "/run/" + runtimeDir(daemon) + "/" + service + ".sock"
@@ -451,7 +490,7 @@ func execArg(arg string) string {
 
 func renderInstall(system projectconfig.Systemd, units []daemonUnit, unitNames []string) []byte {
 	var daemons, users, groups []string
-	users = append(users, unitGroup)
+	users = append(users, serviceUser(brokerUnit))
 	for _, unit := range units {
 		daemons = append(daemons, unit.name)
 		if !unit.settings.Root && !slices.Contains(users, unit.settings.User) {
@@ -489,18 +528,45 @@ for daemon in %[2]s; do
 		exit 1
 	fi
 done
+# Check everything before changing the system. A missing group is created only
+# when one of the project's udev rules assigns it to a device.
 for group in %[3]s; do
-	if ! getent group "$group" >/dev/null; then
-		echo "group $group does not exist on this host" >&2
+	if ! getent group "$group" >/dev/null &&
+		! grep -qs "GROUP:\{0,1\}=\"$group\"" deploy/udev/*.rules; then
+		echo "group $group does not exist; create it or add a udev rule in deploy/udev that assigns it" >&2
+		exit 1
+	fi
+done
+for rule in deploy/polkit/*.rules; do
+	if [ -e "$rule" ] && [ ! -d /etc/polkit-1/rules.d ]; then
+		echo "$rule needs polkit with JavaScript rules (/etc/polkit-1/rules.d)" >&2
 		exit 1
 	fi
 done
 
 getent group %[4]s >/dev/null || groupadd --system %[4]s
+for group in %[3]s; do
+	getent group "$group" >/dev/null || groupadd --system "$group"
+done
 nologin=$(command -v nologin || echo /bin/false)
 for user in %[5]s; do
 	id -u "$user" >/dev/null 2>&1 ||
 		useradd --system --gid %[4]s --no-create-home --home-dir /nonexistent --shell "$nologin" "$user"
+done
+
+udev_rules=no
+for rule in deploy/udev/*.rules; do
+	[ -e "$rule" ] || continue
+	install -m 0644 "$rule" "/etc/udev/rules.d/${rule##*/}"
+	udev_rules=yes
+done
+if [ "$udev_rules" = yes ]; then
+	udevadm control --reload-rules
+	udevadm trigger
+fi
+for rule in deploy/polkit/*.rules; do
+	[ -e "$rule" ] || continue
+	install -m 0644 "$rule" "/etc/polkit-1/rules.d/${rule##*/}"
 done
 
 install -d -m 0755 "$prefix" "$prefix/bin"
